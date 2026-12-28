@@ -8,11 +8,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface UserRepository extends JpaRepository<AppUser, String> {
-    Optional<AppUser> findByEmailIgnoreCase(String email);
+    boolean existsByUsernameIgnoreCase(String username);
 
-    Optional<AppUser> findByVerificationToken(String token);
+    Optional<AppUser> findByUsernameIgnoreCase(String username);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u from AppUser u where lower(u.email) = lower(:email)")
-    Optional<AppUser> findByEmailForUpdate(@Param("email") String email);
+    @Query("select u from AppUser u where lower(u.username) = lower(:username)")
+    Optional<AppUser> findByUsernameForUpdate(@Param("username") String username);
 }
