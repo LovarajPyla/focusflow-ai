@@ -16,7 +16,7 @@ export default function App(){
   setAuthMessage('');
   const normalizedUsername=username.trim().toLowerCase();
   if(!normalizedUsername){setAuthMessage('Please enter your username.');return;}
-  if(!/^[a-z0-9._-]{3,30}$/.test(normalizedUsername)){setAuthMessage('Username must be 3–30 characters using letters, numbers, dots, underscores or hyphens.');return;}
+  if(authMode==='register'&&!/^[a-z0-9._-]{3,30}$/.test(normalizedUsername)){setAuthMessage('Username must be 3–30 characters using letters, numbers, dots, underscores or hyphens.');return;}if(authMode==='login'&&normalizedUsername.length>254){setAuthMessage('Username is too long.');return;}
   if(!password){setAuthMessage('Please enter your password.');return;}
   if(authMode==='register'){
    if(password.length<8){setAuthMessage('Password must contain at least 8 characters.');return;}
