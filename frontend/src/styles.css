@@ -27,3 +27,13 @@
 .auth-hint{margin:-8px 0 16px;color:#9094a9;font-size:11px;line-height:1.5}
 .auth-footer{text-align:center;color:#73788d;font-size:10px;margin:22px 0 0}
 @media(max-width:480px){.auth-shell{padding:18px 14px}.auth-card{padding:26px 22px;border-radius:16px}.auth-heading h1{font-size:30px}}
+
+
+.auth-forgot{display:flex;justify-content:flex-end;margin-top:8px}
+.auth-forgot button{border:0;background:none;color:#b9a6ff;font:inherit;font-size:12px;font-weight:650;cursor:pointer;padding:4px 0}
+.auth-divider{display:flex;align-items:center;gap:12px;margin:20px 0;color:#777c90;font-size:10px;letter-spacing:1px}
+.auth-divider:before,.auth-divider:after{content:"";height:1px;flex:1;background:#303346}
+.google-submit{height:48px;width:100%;display:flex;align-items:center;justify-content:center;gap:12px;border:1px solid #414458;border-radius:9px;background:#f8f8fa;color:#24242a;text-decoration:none;font-size:13px;font-weight:650;transition:background .15s,border-color .15s}
+.google-submit:hover{background:#fff;border-color:#aaa}
+.google-g{font-family:Arial,sans-serif;font-size:19px;font-weight:800;color:#4285f4}
+.auth-form input[inputmode="numeric"]{letter-spacing:5px;font-size:18px}
