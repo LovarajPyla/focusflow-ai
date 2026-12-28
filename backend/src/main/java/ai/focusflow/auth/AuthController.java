@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,10 +26,7 @@ public class AuthController {
             @NotBlank String confirmPassword) {}
 
     public record Login(
-            @NotBlank
-            @Size(min = 3, max = 30)
-            @Pattern(regexp = "^[A-Za-z0-9._-]+$")
-            String username,
+            @NotBlank @Size(min = 3, max = 254) String username,
             @NotBlank String password) {}
 
     public record AuthResponse(String accessToken, String tokenType, long expiresInSeconds) {}
@@ -53,6 +51,9 @@ public class AuthController {
         String username = request.username().trim().toLowerCase();
         if (!request.password().equals(request.confirmPassword())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Passwords do not match.");
+        }
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be at most 72 UTF-8 bytes.");
         }
         if (users.existsByUsernameIgnoreCase(username)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists. Please choose another username.");
