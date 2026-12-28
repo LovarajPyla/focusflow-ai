@@ -15,15 +15,15 @@ public class AppUser {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
-    @Column(nullable = false, unique = true)
-    private String email;
+    // Keep the existing database column so existing local accounts and foreign keys are preserved.
+    @Column(name = "email", nullable = false, unique = true, length = 254)
+    private String username;
 
     @Column(nullable = false)
     private String passwordHash;
 
-    private boolean emailVerified = false;
-    private String verificationToken;
-    private Instant verificationExpiresAt;
+    @Column(nullable = false)
+    private boolean emailVerified = true;
 
     @Column(nullable = false)
     private int failedLoginAttempts = 0;
@@ -32,19 +32,17 @@ public class AppUser {
 
     protected AppUser() {}
 
-    public AppUser(String email, String passwordHash, String verificationToken, Instant verificationExpiresAt) {
-        this.email = email;
+    public AppUser(String username, String passwordHash) {
+        this.username = username;
         this.passwordHash = passwordHash;
-        this.verificationToken = verificationToken;
-        this.verificationExpiresAt = verificationExpiresAt;
+        this.emailVerified = true;
     }
 
     public String getId() { return id; }
-    public String getEmail() { return email; }
+    public String getUsername() { return username; }
+    public String getEmail() { return username; }
     public String getPasswordHash() { return passwordHash; }
     public boolean isEmailVerified() { return emailVerified; }
-    public String getVerificationToken() { return verificationToken; }
-    public Instant getVerificationExpiresAt() { return verificationExpiresAt; }
     public int getFailedLoginAttempts() { return failedLoginAttempts; }
     public Instant getLockedUntil() { return lockedUntil; }
 
@@ -63,11 +61,5 @@ public class AppUser {
     public void recordSuccessfulLogin() {
         failedLoginAttempts = 0;
         lockedUntil = null;
-    }
-
-    public void verify() {
-        emailVerified = true;
-        verificationToken = null;
-        verificationExpiresAt = null;
     }
 }
