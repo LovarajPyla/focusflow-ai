@@ -17,7 +17,7 @@ export default function App(){
   const normalizedEmail=email.trim().toLowerCase();
   if(authMode!=='verify'){
    if(!normalizedEmail){setAuthMessage('Please enter your email address.');return;}
-   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)){setAuthMessage('Please enter a valid email address.');return;}
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)){setAuthMessage('Please enter a valid email address.');return;}
    if(!password){setAuthMessage('Please enter your password.');return;}
    if(authMode==='register'&&password.length<12){setAuthMessage('Password must contain at least 12 characters.');return;}
    if(password.length>100){setAuthMessage('Password must be 100 characters or fewer.');return;}
