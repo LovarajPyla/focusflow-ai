@@ -6,7 +6,7 @@ type Approval={id:string;title:string;actionType:string;payloadPreview:string;st
 type AlertItem={id:string;title:string;severity:string;createdAt:string};
 const API=import.meta.env.VITE_API_URL||'http://localhost:8080/api';
 export default function App(){
- const[token,setToken]=useState('');const[email,setEmail]=useState('');const[password,setPassword]=useState('');const[verifyToken,setVerifyToken]=useState('');const[authMode,setAuthMode]=useState<'login'|'register'|'verify'>('login');const[authMessage,setAuthMessage]=useState('');const[authBusy,setAuthBusy]=useState(false);
+ const[token,setToken]=useState('');const[username,setUsername]=useState('');const[password,setPassword]=useState('');const[confirmPassword,setConfirmPassword]=useState('');const[authMode,setAuthMode]=useState<'login'|'register'>('login');const[authMessage,setAuthMessage]=useState('');const[authBusy,setAuthBusy]=useState(false);
  const[tasks,setTasks]=useState<Task[]>([]);const[goals,setGoals]=useState<Goal[]>([]);const[approvals,setApprovals]=useState<Approval[]>([]);const[alerts,setAlerts]=useState<AlertItem[]>([]);const[title,setTitle]=useState('');const[goalTitle,setGoalTitle]=useState('');const[minutes,setMinutes]=useState(60);const[plan,setPlan]=useState<any>(null);const[message,setMessage]=useState('Sign in to load your private workspace');
  const headers=()=>({'Content-Type':'application/json',Authorization:'Bearer '+token});
  async function load(){const [t,g,a,n]=await Promise.all([fetch(API+'/tasks',{headers:headers()}),fetch(API+'/goals',{headers:headers()}),fetch(API+'/approvals',{headers:headers()}),fetch(API+'/notifications',{headers:headers()})]);if(t.ok)setTasks(await t.json());if(g.ok)setGoals(await g.json());if(a.ok)setApprovals(await a.json());if(n.ok)setAlerts(await n.json());setMessage('Connected · your private workspace');}
@@ -14,19 +14,20 @@ export default function App(){
  async function auth(){
   if(authBusy)return;
   setAuthMessage('');
-  const normalizedEmail=email.trim().toLowerCase();
-  if(authMode!=='verify'){
-   if(!normalizedEmail){setAuthMessage('Please enter your email address.');return;}
-   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)){setAuthMessage('Please enter a valid email address.');return;}
-   if(!password){setAuthMessage('Please enter your password.');return;}
-   if(authMode==='register'&&password.length<12){setAuthMessage('Password must contain at least 12 characters.');return;}
-   if(password.length>100){setAuthMessage('Password must be 100 characters or fewer.');return;}
-  }else if(!verifyToken.trim()){setAuthMessage('Please enter the verification token from your email.');return;}
+  const normalizedUsername=username.trim().toLowerCase();
+  if(!normalizedUsername){setAuthMessage('Please enter your username.');return;}
+  if(!/^[a-z0-9._-]{3,30}$/.test(normalizedUsername)){setAuthMessage('Username must be 3–30 characters using letters, numbers, dots, underscores or hyphens.');return;}
+  if(!password){setAuthMessage('Please enter your password.');return;}
+  if(authMode==='register'){
+   if(password.length<8){setAuthMessage('Password must contain at least 8 characters.');return;}
+   if(password.length>72){setAuthMessage('Password must be 72 characters or fewer.');return;}
+   if(password!==confirmPassword){setAuthMessage('Passwords do not match. Please check both fields.');return;}
+  }
   setAuthBusy(true);
   try{
-   const endpoint=authMode==='register'?'/auth/register':authMode==='verify'?'/auth/verify?token='+encodeURIComponent(verifyToken.trim()):'/auth/login';
-   const options:RequestInit=authMode==='verify'?{method:'POST'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:normalizedEmail,password})};
-   const response=await fetch(API+endpoint,options);
+   const endpoint=authMode==='register'?'/auth/register':'/auth/login';
+   const body=authMode==='register'?{username:normalizedUsername,password,confirmPassword}:{username:normalizedUsername,password};
+   const response=await fetch(API+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const responseText=await response.text();
    let serverMessage=responseText;
    try{const parsed=JSON.parse(responseText);serverMessage=parsed.message||parsed.detail||parsed.error||responseText;}catch{}
@@ -36,15 +37,8 @@ export default function App(){
     if(!data.accessToken)throw new Error('The server response did not contain an access token.');
     setToken(data.accessToken);setAuthMessage('');
    }else{
-    if(authMode==='register'){
-     setPassword('');
-     setAuthMode('login');
-     setAuthMessage(serverMessage||'Account created. Verify your email, then sign in.');
-    }else{
-     setAuthMessage(serverMessage||'Email verified. You can now sign in.');
-     setAuthMode('login');
-     setVerifyToken('');
-    }
+    setAuthMode('login');setPassword('');setConfirmPassword('');
+    setAuthMessage(serverMessage||'Account created successfully. Please sign in.');
    }
   }catch(error){
    const detail=error instanceof Error?error.message:'Unexpected error. Please try again.';
@@ -57,6 +51,20 @@ export default function App(){
  async function decide(a:Approval,decision:'APPROVED'|'REJECTED'){const r=await fetch(API+'/approvals/'+a.id+'/decision',{method:'POST',headers:headers(),body:JSON.stringify({decision})});if(r.ok){const updated=await r.json();setApprovals(x=>x.map(v=>v.id===a.id?updated:v));}}
  async function buildPlan(){try{const r=await fetch('http://localhost:8000/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({available_minutes:minutes,tasks:tasks.map(t=>({title:t.title,priority:t.priority,due_date:t.dueDate||null,estimated_minutes:t.estimatedMinutes,status:t.status}))})});setPlan(await r.json());}catch{setPlan({warnings:['Agent service unavailable. Start Docker Compose.'],suggestions:[]});}}
  const done=tasks.filter(t=>t.status==='DONE').length;const overdue=tasks.filter(t=>t.status!=='DONE'&&t.dueDate&&t.dueDate<new Date().toISOString().slice(0,10)).length;const score=Math.round(done/Math.max(1,tasks.length)*100);
- if(!token)return <main className="wrap"><header><div className="brand"><span className="logo"><Sparkles/></span><div><b>FocusFlow AI</b><small>Personal productivity command center</small></div></div></header><section className="auth-panel panel"><label>YOUR PRIVATE PRODUCTIVITY WORKSPACE</label><h1>{authMode==='login'?'Welcome back':authMode==='register'?'Create your account':'Verify your email'}</h1><p className="muted">Secure sign-in is required to access your goals, tasks and approvals.</p>{authMode!=='verify'?<><label htmlFor="auth-email">EMAIL ADDRESS</label><input id="auth-email" name="email" autoComplete="email" className="minutes" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><label htmlFor="auth-password">PASSWORD</label><input id="auth-password" name="password" autoComplete={authMode==='login'?'current-password':'new-password'} className="minutes" type="password" placeholder={authMode==='register'?'Create a password (12 characters minimum)':'Password'} value={password} onChange={e=>setPassword(e.target.value)}/></>:<><label htmlFor="verification-token">EMAIL VERIFICATION TOKEN</label><input id="verification-token" name="verificationToken" autoComplete="one-time-code" className="minutes" placeholder="Verification token from your email" value={verifyToken} onChange={e=>setVerifyToken(e.target.value)}/></>}<button className="cta" type="button" onClick={auth} disabled={authBusy}>{authBusy?'Please wait…':authMode==='login'?'Sign in':authMode==='register'?'Create account':'Verify email'} <LogIn/></button><p className="warn" role="alert" aria-live="polite">{authMessage}</p><button className="link-button" onClick={()=>{setAuthMessage('');setAuthMode(authMode==='login'?'register':'login');}}>{authMode==='login'?'New here? Create an account':'Back to sign in'}</button>{authMode==='login'&&<button className="link-button" onClick={()=>{setAuthMessage('');setAuthMode('verify');}}>Already have a verification code?</button>}{authMode==='register'&&<p className="muted">After registration, verify your email and return here to sign in. Registration never signs you in automatically.</p>}</section></main>;
+ if(!token)return <main className="auth-shell"><section className="auth-card">
+  <div className="auth-brand"><span className="auth-logo"><Sparkles size={22}/></span><div><strong>FocusFlow AI</strong><small>Personal productivity command center</small></div></div>
+  <div className="auth-heading"><span className="auth-eyebrow">{authMode==='login'?'WELCOME BACK':'GET STARTED'}</span><h1>{authMode==='login'?'Sign in':'Create account'}</h1><p>{authMode==='login'?'Enter your username and password to continue.':'Choose a username and create a password for your account.'}</p></div>
+  <form className="auth-form" onSubmit={e=>{e.preventDefault();auth();}}>
+   <label htmlFor="auth-username">Username</label>
+   <input id="auth-username" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={30} placeholder="Enter your username" value={username} onChange={e=>setUsername(e.target.value)} required/>
+   <label htmlFor="auth-password">Password</label>
+   <input id="auth-password" name="password" type="password" autoComplete={authMode==='login'?'current-password':'new-password'} minLength={authMode==='register'?8:1} maxLength={72} placeholder={authMode==='login'?'Enter your password':'At least 8 characters'} value={password} onChange={e=>setPassword(e.target.value)} required/>
+   {authMode==='register'&&<><label htmlFor="auth-confirm-password">Confirm password</label><input id="auth-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={72} placeholder="Re-enter your password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} required/><p className="auth-hint">Use at least 8 characters. Your password is securely hashed before storage.</p></>}
+   <button className="auth-submit" type="submit" disabled={authBusy}>{authBusy?'Please wait…':authMode==='login'?'Sign in':'Create account'} <ArrowRight size={18}/></button>
+   <p className="auth-message" role="alert" aria-live="polite">{authMessage}</p>
+  </form>
+  <div className="auth-switch">{authMode==='login'?<>New to FocusFlow? <button type="button" onClick={()=>{setAuthMessage('');setPassword('');setConfirmPassword('');setAuthMode('register');}}>Create an account</button></>:<>Already have an account? <button type="button" onClick={()=>{setAuthMessage('');setPassword('');setConfirmPassword('');setAuthMode('login');}}>Sign in</button></>}</div>
+  <p className="auth-footer">Secure access to your goals, tasks and approvals.</p>
+ </section></main>;
  return <main className="wrap"><header><div className="brand"><span className="logo"><Sparkles/></span><div><b>FocusFlow AI</b><small>Personal productivity command center</small></div></div><button className="link-button" onClick={()=>{setToken('');setTasks([]);setGoals([]);setAlerts([]);}}><LogOut size={16}/> Sign out</button></header><section className="hero"><div><label>YOUR GOALS. YOUR TIME. YOUR AGENTS.</label><h1>Make room for<br/><em>what matters.</em></h1><p>Set meaningful goals. Stay ahead of deadlines. Delegate the busywork — without giving up control.</p></div><div className="hero-card"><Sparkles/><small>WORKSPACE</small><b>{message}</b><span>Agents prepare. You approve.</span></div></section><section className="metrics"><article><Target/><small>Open tasks</small><strong>{tasks.length-done}</strong></article><article><Check/><small>Completed</small><strong>{done}</strong></article><article><AlertTriangle/><small>Overdue</small><strong>{overdue}</strong></article><article><Activity/><small>Progress indicator</small><strong>{score}<sub>/100</sub></strong></article></section><section className="grid"><article className="panel"><div className="heading"><div><label>EXECUTION</label><h2>Tasks & priorities</h2></div><span>{tasks.length-done} remaining</span></div><div className="add"><input value={title} onChange={e=>setTitle(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addTask()} placeholder="What needs to get done?"/><button onClick={addTask}><Plus/></button></div>{tasks.map(t=><div className="task" key={t.id}><button className="tick" onClick={()=>complete(t)}>{t.status==='DONE'?<Check/>:<Circle/>}</button><div><b className={t.status==='DONE'?'strike':''}>{t.title}</b><small>{t.priority} · {t.estimatedMinutes} min {t.dueDate?'· Due '+t.dueDate:''}</small></div><span className={'tag '+t.priority.toLowerCase()}>{t.status==='DONE'?'DONE':t.priority}</span></div>)}</article><article className="panel agent"><div className="agent-head"><span className="bot"><Bot/></span><div><label>PLANNING AGENT</label><h2>Short on time?</h2></div></div><p>Tell your agent how much time you have. It proposes a plan for your review.</p><label>AVAILABLE TIME (MINUTES)</label><input className="minutes" type="number" min="1" max="1440" value={minutes} onChange={e=>setMinutes(+e.target.value)}/><button className="cta" onClick={buildPlan}>Prepare my plan <ArrowRight/></button>{plan&&<div className="proposal"><b><ShieldCheck/> Proposed plan · review required</b>{(plan.suggestions||[]).map((s:any)=><p key={s.task_index}>{s.title} · {s.minutes} min</p>)}{(plan.warnings||[]).map((w:string)=><p className="warn" key={w}>{w}</p>)}<button onClick={()=>setPlan(null)}>Dismiss proposal</button></div>}</article></section><section className="grid lower"><article className="panel"><Target/><div><label>GOAL TRACKER</label><h3>What are you working towards?</h3><div className="add"><input value={goalTitle} onChange={e=>setGoalTitle(e.target.value)} placeholder="Add a goal"/><button onClick={addGoal}><Plus/></button></div>{goals.map(g=><p key={g.id}>{g.title} · {g.progressPercent}%</p>)}</div></article><article className="panel"><ShieldCheck/><div><label>APPROVAL CENTER</label><h3>Actions waiting for you</h3>{approvals.filter(a=>a.status==='PENDING_APPROVAL').map(a=><div className="proposal" key={a.id}><b>{a.title}</b><p>{a.actionType}</p><p>{a.payloadPreview}</p><button onClick={()=>decide(a,'APPROVED')}>Approve</button> <button onClick={()=>decide(a,'REJECTED')}>Reject</button></div>)}{!approvals.some(a=>a.status==='PENDING_APPROVAL')&&<p>No pending approvals.</p>}</div></article><article className="panel"><AlertTriangle/><div><label>DEADLINE GUARDIAN</label><h3>Proactive alerts</h3>{alerts.slice(0,5).map(a=><p className="warn" key={a.id}>{a.severity}: {a.title}</p>)}{alerts.length===0&&<p>No deadline alerts right now.</p>}</div></article></section><footer><span>FOCUSFLOW AI</span><span>Agents suggest · You decide · External actions require approval</span></footer></main>;
 }
