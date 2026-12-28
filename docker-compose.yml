@@ -18,17 +18,22 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-focusflow}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-focusflow}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
-      APP_AI_SERVICE_URL: http://ai-service:8000
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-local-development-secret-change-this-32-chars}
+      APP_MAIL_ENABLED: ${APP_MAIL_ENABLED:-false}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:-noreply@focusflow.local}
+      SMTP_HOST: ${SMTP_HOST:-localhost}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     ports: ["8080:8080"]
     depends_on:
       postgres:
         condition: service_healthy
-      ai-service:
-        condition: service_started
   ai-service:
     build: ./ai-service
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
     ports: ["8000:8000"]
   frontend:
     build: ./frontend
