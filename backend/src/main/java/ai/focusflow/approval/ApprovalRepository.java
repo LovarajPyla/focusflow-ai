@@ -1,0 +1,1 @@
+package ai.focusflow.approval;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;public interface ApprovalRepository extends JpaRepository<ApprovalRequest,String>{List<ApprovalRequest> findAllByOwnerIdOrderByCreatedAtDesc(String owner);Optional<ApprovalRequest> findByIdAndOwnerId(String id,String owner);}
