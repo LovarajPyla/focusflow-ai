@@ -42,19 +42,19 @@ public class GoogleLoginSuccessHandler implements AuthenticationSuccessHandler {
             return;
         }
 
-        email = email.trim().toLowerCase(Locale.ROOT);
+        final String verifiedEmail = email.trim().toLowerCase(Locale.ROOT);
         AppUser user = users.findByGoogleSubject(subject).orElseGet(() -> {
-            AppUser existing = users.findByRecoveryEmailIgnoreCase(email).orElse(null);
+            AppUser existing = users.findByRecoveryEmailIgnoreCase(verifiedEmail).orElse(null);
             if (existing != null) {
                 if (existing.getGoogleSubject() != null && !existing.getGoogleSubject().equals(subject)) {
                     throw new IllegalStateException("Google identity is already linked to another account.");
                 }
-                existing.linkGoogle(subject, email);
+                existing.linkGoogle(subject, verifiedEmail);
                 return users.save(existing);
             }
             String username = "google_" + subject.substring(0, Math.min(20, subject.length()));
-            AppUser created = new AppUser(username, encoder.encode(UUID.randomUUID().toString()), email);
-            created.linkGoogle(subject, email);
+            AppUser created = new AppUser(username, encoder.encode(UUID.randomUUID().toString()), verifiedEmail);
+            created.linkGoogle(subject, verifiedEmail);
             try {
                 return users.saveAndFlush(created);
             } catch (DataIntegrityViolationException exception) {
