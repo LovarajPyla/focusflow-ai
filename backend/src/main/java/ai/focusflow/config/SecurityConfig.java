@@ -1,5 +1,6 @@
 package ai.focusflow.config;
 
+import ai.focusflow.auth.GoogleLoginSuccessHandler;
 import ai.focusflow.auth.JwtAuthFilter;
 import jakarta.servlet.DispatcherType;
 import java.util.List;
@@ -17,25 +18,27 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 public class SecurityConfig {
-
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
     @Bean
-    SecurityFilterChain chain(HttpSecurity http, JwtAuthFilter jwtAuthFilter) throws Exception {
+    SecurityFilterChain chain(HttpSecurity http, JwtAuthFilter jwtAuthFilter,
+            GoogleLoginSuccessHandler googleSuccessHandler) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // OAuth2 login needs a short-lived server session for the state/authorization-code flow.
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
-                        // MVC forwards failed requests to /error. Permit that dispatch so the
-                        // original 400/401/409/503 response is not replaced by a security 403.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/auth/**", "/actuator/health").permitAll()
+                        .requestMatchers("/auth/**", "/oauth2/**", "/login/oauth2/**", "/actuator/health").permitAll()
                         .anyRequest().authenticated())
+                .oauth2Login(oauth -> oauth.successHandler(googleSuccessHandler)
+                        .failureHandler((request, response, exception) ->
+                                response.sendRedirect("http://localhost:5173/#auth_error=google_sign_in_failed")))
                 .addFilterBefore(jwtAuthFilter,
                         org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
                 .build();
