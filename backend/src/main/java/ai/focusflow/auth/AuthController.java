@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -59,7 +60,12 @@ public class AuthController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists. Please choose another username.");
         }
 
-        users.saveAndFlush(new AppUser(username, encoder.encode(request.password())));
+        try {
+            users.saveAndFlush(new AppUser(username, encoder.encode(request.password())));
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Username already exists. Please choose a different username.");
+        }
         return "Account created successfully. Please sign in with your username and password.";
     }
 
