@@ -2,15 +2,18 @@ server:
   port: 8080
   servlet:
     context-path: /api
+
 spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/focusflow}
     username: ${SPRING_DATASOURCE_USERNAME:focusflow}
     password: ${SPRING_DATASOURCE_PASSWORD:focusflow}
+
   jpa:
     hibernate:
       ddl-auto: update
     open-in-view: false
+
   mail:
     host: ${SMTP_HOST:localhost}
     port: ${SMTP_PORT:587}
@@ -19,6 +22,7 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+
 management:
   endpoints:
     web:
@@ -30,10 +34,13 @@ management:
   health:
     mail:
       enabled: false
+
 app:
   jwt-secret: ${APP_JWT_SECRET:local-development-secret-change-this-32-chars}
   mail-enabled: ${APP_MAIL_ENABLED:false}
   mail-from: ${APP_MAIL_FROM:noreply@focusflow.local}
+
 logging:
   level:
-    org.springframework.security: INFO
+    org.springframework.security: TRACE
+    org.springframework.web: DEBUG
