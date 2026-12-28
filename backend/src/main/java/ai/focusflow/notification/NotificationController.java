@@ -1,0 +1,2 @@
+package ai.focusflow.notification;import org.springframework.security.core.Authentication;import org.springframework.web.bind.annotation.*;import java.util.List;
+@RestController @RequestMapping("/notifications") public class NotificationController{private final DeadlineAlertRepository repo;public NotificationController(DeadlineAlertRepository r){repo=r;}@GetMapping public List<DeadlineAlert> list(Authentication a){return repo.findAllByOwnerIdOrderByCreatedAtDesc(a.getName());}}
