@@ -11,8 +11,20 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+app:
+  jwt-secret: ${APP_JWT_SECRET:local-development-secret-change-this-32-chars}
+  mail-enabled: ${APP_MAIL_ENABLED:false}
+  mail-from: ${APP_MAIL_FROM:noreply@focusflow.local}
