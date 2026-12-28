@@ -96,7 +96,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public AuthResponse login(@Valid @RequestBody Login request) {
         String email = request.email().trim().toLowerCase();
         AppUser user = users.findByEmailForUpdate(email)
