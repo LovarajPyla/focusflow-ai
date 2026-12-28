@@ -49,14 +49,22 @@ public class AuthController {
     private final JwtService jwt;
     private final JavaMailSender mail;
     private final String mailFrom;
+    private final String googleClientId;
 
     public AuthController(UserRepository users, PasswordEncoder encoder, JwtService jwt,
-            JavaMailSender mail, @Value("${app.mail-from:noreply@focusflow.local}") String mailFrom) {
+            JavaMailSender mail, @Value("${app.mail-from:noreply@focusflow.local}") String mailFrom,
+            @Value("${spring.security.oauth2.client.registration.google.client-id:}") String googleClientId) {
         this.users = users;
         this.encoder = encoder;
         this.jwt = jwt;
         this.mail = mail;
         this.mailFrom = mailFrom;
+        this.googleClientId = googleClientId;
+    }
+
+    @GetMapping("/config")
+    public java.util.Map<String, Boolean> authConfig() {
+        return java.util.Map.of("googleEnabled", googleClientId != null && !googleClientId.isBlank());
     }
 
     @PostMapping("/register")
