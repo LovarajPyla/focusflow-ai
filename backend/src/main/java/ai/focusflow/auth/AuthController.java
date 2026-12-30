@@ -123,6 +123,37 @@ public class AuthController {
                 request.email(), request.otp(), request.newPassword(), request.confirmPassword(), clientKey(httpRequest));
     }
 
+    public record UpdateTimezone(@NotBlank @Size(max = 64) String timezone) {}
+    public record ConfirmEmailVerification(
+            @NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "Enter the six-digit code.") String otp) {}
+
+    @GetMapping("/me")
+    public AuthService.UserProfile me(org.springframework.security.core.Authentication authentication) {
+        return authService.profile(authentication.getName());
+    }
+
+    @org.springframework.web.bind.annotation.PatchMapping("/me/timezone")
+    public AuthService.UserProfile updateTimezone(
+            @Valid @RequestBody UpdateTimezone request,
+            org.springframework.security.core.Authentication authentication) {
+        return authService.updateTimezone(authentication.getName(), request.timezone());
+    }
+
+    @PostMapping("/verify-email/request")
+    public String requestEmailVerification(
+            org.springframework.security.core.Authentication authentication,
+            HttpServletRequest httpRequest) {
+        return authService.requestEmailVerification(authentication.getName(), clientKey(httpRequest));
+    }
+
+    @PostMapping("/verify-email/confirm")
+    public AuthService.UserProfile confirmEmailVerification(
+            @Valid @RequestBody ConfirmEmailVerification request,
+            org.springframework.security.core.Authentication authentication,
+            HttpServletRequest httpRequest) {
+        return authService.confirmEmailVerification(authentication.getName(), request.otp(), clientKey(httpRequest));
+    }
+
     private String clientKey(HttpServletRequest request) {
         return request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr();
     }

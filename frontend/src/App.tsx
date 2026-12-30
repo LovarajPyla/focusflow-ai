@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { LogOut, Sparkles } from 'lucide-react';
 import { createFocusFlowApi } from './api/focusflowApi';
 import { HttpClient } from './api/httpClient';
+import { AccountBar } from './components/AccountBar';
 import { AlertsPanel } from './components/AlertsPanel';
 import { ApprovalPanel } from './components/ApprovalPanel';
 import { AuthView } from './components/AuthView';
@@ -125,6 +126,13 @@ export default function App() {
           <LogOut size={16} /> Sign out
         </button>
       </header>
+
+      <AccountBar
+        profile={workspace.profile}
+        onUpdateTimezone={workspace.updateTimezone}
+        onRequestVerify={workspace.requestEmailVerification}
+        onConfirmVerify={workspace.confirmEmailVerification}
+      />
 
       {workspace.errorMessage && (
         <div className="error-banner" role="alert">

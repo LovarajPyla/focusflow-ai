@@ -10,6 +10,7 @@ import type {
   PlanResponse,
   Task,
   TaskStatus,
+  UserProfile,
 } from '../types/models';
 import { HttpClient } from './httpClient';
 
@@ -17,6 +18,19 @@ export function createFocusFlowApi(client: HttpClient) {
   return {
     auth: {
       config: () => client.request<AuthConfig>('/auth/config', { method: 'GET' }, false),
+      me: () => client.request<UserProfile>('/auth/me'),
+      updateTimezone: (timezone: string) =>
+        client.request<UserProfile>('/auth/me/timezone', {
+          method: 'PATCH',
+          body: JSON.stringify({ timezone }),
+        }),
+      requestEmailVerification: () =>
+        client.request<string>('/auth/verify-email/request', { method: 'POST' }),
+      confirmEmailVerification: (otp: string) =>
+        client.request<UserProfile>('/auth/verify-email/confirm', {
+          method: 'POST',
+          body: JSON.stringify({ otp }),
+        }),
       login: (username: string, password: string) =>
         client.request<AuthResponse>(
           '/auth/login',

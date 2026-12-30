@@ -15,7 +15,8 @@ public interface PlanningPort {
     record PlanRequest(
             @JsonProperty("available_minutes") int availableMinutes,
             List<TaskContext> tasks,
-            @JsonProperty("user_goal") String userGoal) {}
+            @JsonProperty("user_goal") String userGoal,
+            @JsonProperty("today_date") LocalDate todayDate) {}
 
     record PlanSuggestion(
             @JsonProperty("task_index") int taskIndex,

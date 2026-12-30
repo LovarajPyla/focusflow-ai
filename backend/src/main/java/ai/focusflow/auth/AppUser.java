@@ -14,8 +14,11 @@ import java.time.Instant;
 public class AppUser {
     public static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
     public static final int MAX_RESET_OTP_ATTEMPTS = 5;
+    public static final int MAX_VERIFY_OTP_ATTEMPTS = 5;
     public static final Duration LOCK_DURATION = Duration.ofHours(24);
     public static final Duration RESET_OTP_TTL = Duration.ofMinutes(10);
+    public static final Duration VERIFY_OTP_TTL = Duration.ofMinutes(10);
+    public static final String DEFAULT_TIMEZONE = "UTC";
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -37,6 +40,9 @@ public class AppUser {
     @Column(nullable = false)
     private boolean emailVerified = false;
 
+    @Column(name = "timezone", nullable = false, length = 64, columnDefinition = "varchar(64) default 'UTC'")
+    private String timezone = DEFAULT_TIMEZONE;
+
     @Column(nullable = false)
     private int failedLoginAttempts = 0;
 
@@ -47,6 +53,15 @@ public class AppUser {
     private String resetOtpHash;
     private Instant resetOtpExpiresAt;
     private int resetOtpAttempts;
+
+    @Column(name = "verify_otp_hash")
+    private String verifyOtpHash;
+
+    @Column(name = "verify_otp_expires_at")
+    private Instant verifyOtpExpiresAt;
+
+    @Column(name = "verify_otp_attempts", nullable = false, columnDefinition = "integer default 0")
+    private int verifyOtpAttempts;
 
     protected AppUser() {}
 
@@ -59,6 +74,7 @@ public class AppUser {
         this.passwordHash = passwordHash;
         this.recoveryEmail = recoveryEmail;
         this.emailVerified = emailVerified;
+        this.timezone = DEFAULT_TIMEZONE;
     }
 
     public String getId() { return id; }
@@ -67,12 +83,16 @@ public class AppUser {
     public String getGoogleSubject() { return googleSubject; }
     public String getPasswordHash() { return passwordHash; }
     public boolean isEmailVerified() { return emailVerified; }
+    public String getTimezone() { return timezone == null || timezone.isBlank() ? DEFAULT_TIMEZONE : timezone; }
     public int getFailedLoginAttempts() { return failedLoginAttempts; }
     public int getTokenVersion() { return tokenVersion; }
     public Instant getLockedUntil() { return lockedUntil; }
     public String getResetOtpHash() { return resetOtpHash; }
     public Instant getResetOtpExpiresAt() { return resetOtpExpiresAt; }
     public int getResetOtpAttempts() { return resetOtpAttempts; }
+    public String getVerifyOtpHash() { return verifyOtpHash; }
+    public Instant getVerifyOtpExpiresAt() { return verifyOtpExpiresAt; }
+    public int getVerifyOtpAttempts() { return verifyOtpAttempts; }
 
     /**
      * Alias retained for backwards compatibility. Note that the legacy DB column named
@@ -88,6 +108,11 @@ public class AppUser {
 
     public void markEmailVerified() {
         this.emailVerified = true;
+        clearVerificationOtp();
+    }
+
+    public void setTimezone(String timezone) {
+        this.timezone = timezone;
     }
 
     public void setPasswordHash(String passwordHash) {
@@ -118,12 +143,30 @@ public class AppUser {
         resetOtpAttempts = 0;
     }
 
+    public void issueVerificationOtp(String otpHash, Instant expiresAt) {
+        this.verifyOtpHash = otpHash;
+        this.verifyOtpExpiresAt = expiresAt;
+        this.verifyOtpAttempts = 0;
+    }
+
+    public void recordVerificationOtpFailure() {
+        verifyOtpAttempts++;
+        if (verifyOtpAttempts >= MAX_VERIFY_OTP_ATTEMPTS) {
+            clearVerificationOtp();
+        }
+    }
+
+    public void clearVerificationOtp() {
+        verifyOtpHash = null;
+        verifyOtpExpiresAt = null;
+        verifyOtpAttempts = 0;
+    }
+
     public boolean isLockedAt(Instant now) {
         return lockedUntil != null && lockedUntil.isAfter(now);
     }
 
     public int recordFailedLogin(Instant now) {
-        // Reset counter once a previous lock window has elapsed so users get a full retry budget.
         if (lockedUntil != null && !lockedUntil.isAfter(now)) {
             failedLoginAttempts = 0;
             lockedUntil = null;

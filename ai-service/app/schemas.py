@@ -17,6 +17,7 @@ class PlanRequest(BaseModel):
     available_minutes: int = Field(ge=1, le=1440)
     tasks: list[TaskContext] = Field(default_factory=list, max_length=100)
     user_goal: str | None = Field(default=None, max_length=500)
+    today_date: date | None = None
 
 
 class PlanSuggestion(BaseModel):

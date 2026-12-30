@@ -57,7 +57,20 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/auth/**", "/oauth2/**", "/login/oauth2/**", "/actuator/health").permitAll()
+                        .requestMatchers("/auth/me/**", "/auth/verify-email/**").authenticated()
+                        .requestMatchers(
+                                "/auth/config",
+                                "/auth/register",
+                                "/auth/login",
+                                "/auth/refresh",
+                                "/auth/logout",
+                                "/auth/oauth/exchange",
+                                "/auth/forgot-password",
+                                "/auth/reset-password",
+                                "/oauth2/**",
+                                "/login/oauth2/**",
+                                "/actuator/health")
+                        .permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 

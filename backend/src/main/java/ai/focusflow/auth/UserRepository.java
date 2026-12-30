@@ -16,6 +16,13 @@ public interface UserRepository extends JpaRepository<AppUser, String> {
     @Query("select u.tokenVersion from AppUser u where u.id = :id")
     Optional<Integer> findTokenVersionById(@Param("id") String id);
 
+    @Query("select u.timezone from AppUser u where u.id = :id")
+    Optional<String> findTimezoneById(@Param("id") String id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from AppUser u where u.id = :id")
+    Optional<AppUser> findByIdForUpdate(@Param("id") String id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from AppUser u where lower(u.username) = lower(:username)")
     Optional<AppUser> findByUsernameForUpdate(@Param("username") String username);

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ai.focusflow.auth.UserPreferencePort;
 import ai.focusflow.task.Priority;
 import ai.focusflow.task.TaskStatus;
 import ai.focusflow.task.TaskSummaryPort;
@@ -14,13 +15,14 @@ import ai.focusflow.task.TaskSummaryPort.TaskSummary;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
 class DeadlineRiskEvaluatorAndGuardianTest {
-    private static final Instant FIXED_INSTANT = Instant.parse("2026-12-30T12:00:00Z");
+    private static final Instant FIXED_INSTANT = Instant.parse("2026-12-30T20:00:00Z");
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 30);
 
     @Test
@@ -41,18 +43,23 @@ class DeadlineRiskEvaluatorAndGuardianTest {
     }
 
     @Test
-    void guardianUsesPortSkipsDuplicatesAndHandlesReplicaRace() {
+    void guardianUsesPortSkipsDuplicatesHandlesReplicaRaceAndRespectsUserTimezone() {
         TaskSummaryPort port = mock(TaskSummaryPort.class);
         DeadlineAlertRepository repo = mock(DeadlineAlertRepository.class);
+        UserPreferencePort prefs = mock(UserPreferencePort.class);
         Clock clock = Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC);
-        DeadlineGuardian guardian = new DeadlineGuardian(port, repo, new DeadlineRiskEvaluator(), clock);
+        DeadlineGuardian guardian = new DeadlineGuardian(port, repo, new DeadlineRiskEvaluator(), prefs, clock);
 
-        TaskSummary overdue = task("t1", TaskStatus.TODO, TODAY.minusDays(1));
-        TaskSummary existing = task("t2", TaskStatus.TODO, TODAY);
-        TaskSummary raced = task("t3", TaskStatus.TODO, TODAY.plusDays(2));
+        // At 2026-12-30T20:00Z, Asia/Kolkata (UTC+5:30) is already 2026-12-31.
+        when(prefs.timezoneForUser("owner-ist")).thenReturn(ZoneId.of("Asia/Kolkata"));
+        when(prefs.timezoneForUser("owner-utc")).thenReturn(ZoneOffset.UTC);
 
-        when(port.findOpenTasksDueBy(TODAY.plusDays(2))).thenReturn(List.of(overdue, existing, raced));
-        when(repo.existsByTaskIdAndSeverity("t1", "OVERDUE")).thenReturn(false);
+        TaskSummary istOverdue = new TaskSummary("t-ist", "owner-ist", "IST task", Priority.HIGH, TaskStatus.TODO, TODAY, 30);
+        TaskSummary existing = new TaskSummary("t2", "owner-utc", "Existing", Priority.HIGH, TaskStatus.TODO, TODAY, 30);
+        TaskSummary raced = new TaskSummary("t3", "owner-utc", "Raced", Priority.HIGH, TaskStatus.TODO, TODAY.plusDays(2), 30);
+
+        when(port.findOpenTasksDueBy(TODAY.plusDays(3))).thenReturn(List.of(istOverdue, existing, raced));
+        when(repo.existsByTaskIdAndSeverity("t-ist", "OVERDUE")).thenReturn(false);
         when(repo.existsByTaskIdAndSeverity("t2", "URGENT")).thenReturn(true);
         when(repo.existsByTaskIdAndSeverity("t3", "UPCOMING")).thenReturn(false);
         when(repo.save(any(DeadlineAlert.class)))
@@ -62,7 +69,8 @@ class DeadlineRiskEvaluatorAndGuardianTest {
         int created = guardian.scan();
 
         assertThat(created).isEqualTo(1);
-        verify(port).findOpenTasksDueBy(TODAY.plusDays(2));
+        verify(port).findOpenTasksDueBy(TODAY.plusDays(3));
+        verify(repo).existsByTaskIdAndSeverity("t-ist", "OVERDUE");
         verify(repo, never()).findAll();
     }
 

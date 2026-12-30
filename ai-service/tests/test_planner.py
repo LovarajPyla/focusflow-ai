@@ -31,6 +31,17 @@ def test_rules_planner_orders_by_due_date_and_priority_and_skips_done():
     assert "One or more tasks are overdue." in plan.warnings
 
 
+def test_rules_planner_respects_supplied_today_date():
+    planner = RulesPlanner(today_provider=lambda: date(2026, 12, 20))
+    req = _sample_request(60).model_copy(update={"today_date": date(2026, 12, 30)})
+    plan = planner.plan(req)
+    assert "One or more tasks are overdue." in plan.warnings
+
+    req_future = _sample_request(60).model_copy(update={"today_date": date(2026, 12, 28)})
+    plan_future = planner.plan(req_future)
+    assert "One or more tasks are overdue." not in plan_future.warnings
+
+
 def test_rules_planner_warns_when_nothing_fits():
     planner = RulesPlanner(today_provider=lambda: date(2026, 12, 30))
     plan = planner.plan(_sample_request(5))

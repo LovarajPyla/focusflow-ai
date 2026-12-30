@@ -10,9 +10,11 @@ import type {
   PlanResponse,
   Task,
   TaskStatus,
+  UserProfile,
 } from '../types/models';
 
 export function useWorkspace(api: FocusFlowApi, token: string) {
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -23,6 +25,7 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
   const [planningBusy, setPlanningBusy] = useState(false);
 
   const reset = useCallback(() => {
+    setProfile(null);
     setTasks([]);
     setGoals([]);
     setApprovals([]);
@@ -38,12 +41,14 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
 
   const load = useCallback(async () => {
     setErrorMessage('');
-    const [loadedTasks, loadedGoals, loadedApprovals, loadedAlerts] = await Promise.all([
+    const [loadedProfile, loadedTasks, loadedGoals, loadedApprovals, loadedAlerts] = await Promise.all([
+      api.auth.me(),
       api.tasks.list(),
       api.goals.list(),
       api.approvals.list(),
       api.notifications.list(),
     ]);
+    setProfile(loadedProfile);
     setTasks(loadedTasks);
     setGoals(loadedGoals);
     setApprovals(loadedApprovals);
@@ -247,7 +252,46 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     [api],
   );
 
+  const updateTimezone = useCallback(
+    async (timezone: string) => {
+      try {
+        setErrorMessage('');
+        const updated = await api.auth.updateTimezone(timezone);
+        setProfile(updated);
+      } catch (error) {
+        reportError(error, 'Could not update timezone.');
+      }
+    },
+    [api, reportError],
+  );
+
+  const requestEmailVerification = useCallback(async (): Promise<string | null> => {
+    try {
+      setErrorMessage('');
+      return await api.auth.requestEmailVerification();
+    } catch (error) {
+      reportError(error, 'Could not send verification email.');
+      return null;
+    }
+  }, [api, reportError]);
+
+  const confirmEmailVerification = useCallback(
+    async (otp: string): Promise<boolean> => {
+      try {
+        setErrorMessage('');
+        const updated = await api.auth.confirmEmailVerification(otp);
+        setProfile(updated);
+        return true;
+      } catch (error) {
+        reportError(error, 'Could not verify email.');
+        return false;
+      }
+    },
+    [api, reportError],
+  );
+
   return {
+    profile,
     tasks,
     goals,
     approvals,
@@ -259,6 +303,9 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     setErrorMessage,
     planningBusy,
     reset,
+    updateTimezone,
+    requestEmailVerification,
+    confirmEmailVerification,
     addTask,
     updateTask,
     setTaskStatus,

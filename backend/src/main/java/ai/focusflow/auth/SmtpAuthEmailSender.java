@@ -19,12 +19,28 @@ public class SmtpAuthEmailSender implements AuthEmailSender {
 
     @Override
     public void sendPasswordResetOtp(String recipientEmail, String otp) {
+        sendPlainText(
+                recipientEmail,
+                "FocusFlow AI password reset code",
+                "Your password reset code is " + otp
+                        + ". It expires in 10 minutes. If you did not request this, ignore this email.");
+    }
+
+    @Override
+    public void sendEmailVerificationOtp(String recipientEmail, String otp) {
+        sendPlainText(
+                recipientEmail,
+                "Verify your FocusFlow AI email",
+                "Your email verification code is " + otp
+                        + ". It expires in 10 minutes. Enter this code in FocusFlow AI to verify your account.");
+    }
+
+    private void sendPlainText(String recipientEmail, String subject, String body) {
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(mailFrom);
         message.setTo(recipientEmail);
-        message.setSubject("FocusFlow AI password reset code");
-        message.setText("Your password reset code is " + otp
-                + ". It expires in 10 minutes. If you did not request this, ignore this email.");
+        message.setSubject(subject);
+        message.setText(body);
         mailSender.send(message);
     }
 }

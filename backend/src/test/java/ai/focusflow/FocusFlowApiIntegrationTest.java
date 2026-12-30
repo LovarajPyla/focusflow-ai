@@ -314,6 +314,55 @@ class FocusFlowApiIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void standaloneEmailVerificationAndTimezoneWorkEndToEnd() throws Exception {
+        // Protected profile endpoints must reject unauthenticated calls
+        mvc.perform(get("/auth/me")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/auth/verify-email/request")).andExpect(status().isUnauthorized());
+
+        String token = registerAndLogin("verify_user", "verify_user@example.com", "StrongPass123!");
+
+        mvc.perform(get("/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailVerified").value(false))
+                .andExpect(jsonPath("$.timezone").value("UTC"));
+
+        // Invalid timezone returns 400
+        mvc.perform(patch("/auth/me/timezone")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"timezone\":\"Mars/Olympus\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Valid IANA timezone persists
+        mvc.perform(patch("/auth/me/timezone")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"timezone\":\"Asia/Kolkata\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timezone").value("Asia/Kolkata"));
+
+        // Capture verification OTP and confirm
+        AtomicReference<String> verifyOtp = new AtomicReference<>();
+        doAnswer(inv -> {
+            verifyOtp.set(inv.getArgument(1));
+            return null;
+        }).when(emailSender).sendEmailVerificationOtp(eq("verify_user@example.com"), any());
+
+        mvc.perform(post("/auth/verify-email/request")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        assertThat(verifyOtp.get()).matches("^[0-9]{6}$");
+
+        mvc.perform(post("/auth/verify-email/confirm")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"otp\":\"" + verifyOtp.get() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailVerified").value(true));
+    }
+
     private String registerAndLogin(String username, String email, String password) throws Exception {
         mvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

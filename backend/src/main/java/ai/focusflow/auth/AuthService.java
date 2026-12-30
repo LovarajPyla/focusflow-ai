@@ -4,8 +4,10 @@ import ai.focusflow.common.BusinessRuleException;
 import ai.focusflow.common.ConflictException;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +30,7 @@ public class AuthService {
 
     public record AuthTokens(String accessToken, String tokenType, long expiresInSeconds) {}
     public record AuthSession(AuthTokens tokens, RefreshTokenService.IssuedRefreshToken refreshToken) {}
+    public record UserProfile(String id, String username, String email, boolean emailVerified, String timezone) {}
 
     private final UserRepository users;
     private final PasswordEncoder encoder;
@@ -188,8 +191,87 @@ public class AuthService {
         return "Password updated successfully. Please sign in with your new password.";
     }
 
+    @Transactional(readOnly = true)
+    public UserProfile profile(String userId) {
+        AppUser user = users.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found."));
+        return toProfile(user);
+    }
+
+    @Transactional
+    public UserProfile updateTimezone(String userId, String rawTimezone) {
+        String zoneText = rawTimezone == null ? "" : rawTimezone.trim();
+        ZoneId validated;
+        try {
+            validated = ZoneId.of(zoneText);
+        } catch (DateTimeException exception) {
+            throw new BusinessRuleException("Invalid IANA timezone identifier: " + zoneText);
+        }
+        AppUser user = users.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found."));
+        user.setTimezone(validated.getId());
+        return toProfile(user);
+    }
+
+    @Transactional
+    public String requestEmailVerification(String userId, String clientKey) {
+        enforceRateLimit("verify-email:" + clientKey + ":" + userId, MAX_FORGOT_REQUESTS_PER_WINDOW);
+        AppUser user = users.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found."));
+        if (user.isEmailVerified()) {
+            return "Email is already verified.";
+        }
+        if (user.getRecoveryEmail() == null || user.getRecoveryEmail().isBlank()) {
+            throw new BusinessRuleException("No email address is linked to this account.");
+        }
+        String otp = String.format("%06d", RANDOM.nextInt(1_000_000));
+        user.issueVerificationOtp(encoder.encode(otp), clock.instant().plus(AppUser.VERIFY_OTP_TTL));
+        try {
+            emailSender.sendEmailVerificationOtp(user.getRecoveryEmail(), otp);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to deliver email verification OTP", exception);
+            user.clearVerificationOtp();
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Could not send verification email right now. Please try again later.");
+        }
+        return "A 6-digit verification code has been sent to your email.";
+    }
+
+    @Transactional(noRollbackFor = BusinessRuleException.class)
+    public UserProfile confirmEmailVerification(String userId, String otp, String clientKey) {
+        enforceRateLimit("verify-confirm:" + clientKey, MAX_AUTH_REQUESTS_PER_WINDOW);
+        AppUser user = users.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found."));
+        if (user.isEmailVerified()) {
+            return toProfile(user);
+        }
+        Instant now = clock.instant();
+        if (user.getVerifyOtpHash() == null || user.getVerifyOtpExpiresAt() == null
+                || user.getVerifyOtpExpiresAt().isBefore(now)) {
+            user.clearVerificationOtp();
+            throw new BusinessRuleException("Invalid or expired verification code. Request a new code.");
+        }
+        if (user.getVerifyOtpAttempts() >= AppUser.MAX_VERIFY_OTP_ATTEMPTS
+                || !encoder.matches(otp, user.getVerifyOtpHash())) {
+            user.recordVerificationOtpFailure();
+            throw new BusinessRuleException("Invalid or expired verification code.");
+        }
+        user.markEmailVerified();
+        return toProfile(user);
+    }
+
     public Duration refreshTokenTtl() {
         return refreshTokens.ttl();
+    }
+
+    private UserProfile toProfile(AppUser user) {
+        return new UserProfile(
+                user.getId(),
+                user.getUsername(),
+                user.getRecoveryEmail(),
+                user.isEmailVerified(),
+                user.getTimezone());
     }
 
     private AuthSession createSession(AppUser user) {

@@ -33,7 +33,7 @@ class RulesPlanner:
         self._today_provider = today_provider
 
     def plan(self, request: PlanRequest) -> PlanResponse:
-        today = self._today_provider()
+        today = request.today_date or self._today_provider()
         ranked = sorted(
             enumerate(request.tasks),
             key=lambda item: (item[1].due_date or date.max, PRIORITY_RANK[item[1].priority]),

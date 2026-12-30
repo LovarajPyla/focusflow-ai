@@ -96,6 +96,64 @@ footer,
   cursor: pointer;
 }
 
+.account-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #2b2e40;
+  background: #141724;
+  font-size: 12px;
+}
+
+.account-meta,
+.verify-inline,
+.tz-picker,
+.verified-pill,
+.unverified-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.verified-pill {
+  color: #62d6a3;
+}
+
+.unverified-pill {
+  color: #ffbe7b;
+}
+
+.verify-inline input {
+  width: 105px;
+  background: #10131d;
+  border: 1px solid #35394d;
+  border-radius: 7px;
+  padding: 5px 8px;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+}
+
+.tz-picker select {
+  background: #10131d;
+  border: 1px solid #35394d;
+  border-radius: 7px;
+  padding: 5px 8px;
+  color: #f4f3fa;
+  font: inherit;
+  font-size: 11px;
+}
+
+.account-info {
+  color: #b9a6ff;
+}
+
 .hero {
   padding: 52px 0 32px;
   gap: 30px;

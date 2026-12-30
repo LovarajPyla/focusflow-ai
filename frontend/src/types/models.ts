@@ -81,3 +81,11 @@ export interface AuthResponse {
 export interface AuthConfig {
   googleEnabled: boolean;
 }
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  email: string | null;
+  emailVerified: boolean;
+  timezone: string;
+}
