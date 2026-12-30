@@ -12,6 +12,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
   backend:
     build: ./backend
     environment:
@@ -19,11 +20,13 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-focusflow}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
       APP_JWT_SECRET: ${APP_JWT_SECRET:-local-development-secret-change-this-32-chars}
-      APP_MAIL_ENABLED: ${APP_MAIL_ENABLED:-false}
       APP_MAIL_FROM: ${APP_MAIL_FROM:-noreply@focusflow.local}
       APP_FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:5173}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8000}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
       SMTP_HOST: ${SMTP_HOST:-localhost}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -32,15 +35,25 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      ai-service:
+        condition: service_started
+
   ai-service:
     build: ./ai-service
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
     ports: ["8000:8000"]
+
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080/api}
     ports: ["5173:80"]
     depends_on: [backend]
+
 volumes:
   focusflow-data:

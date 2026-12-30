@@ -1,75 +1,59 @@
 # FocusFlow AI
 
-FocusFlow AI is an agent-assisted productivity workspace. Users define goals, manage tasks, receive proactive deadline alerts and request help from planning agents. External actions are designed around explicit human approval.
+FocusFlow AI is an agent-assisted productivity workspace built with clean, modular vertical slices and SOLID boundaries. Users manage goals and tasks, receive proactive deadline alerts, request time-boxed plans through an authenticated AI planning proxy, and review explicit human approval requests.
 
-## Current architecture
+## Architecture
 
-- **Frontend:** React 19, TypeScript and Vite.
-- **Core API:** Java 21, Spring Boot, Spring Security and JWT.
-- **Database:** PostgreSQL.
-- **Agent service:** Python, FastAPI and optional Gemini planning.
-- **Local infrastructure:** Docker Compose.
-- **CI:** GitHub Actions builds the backend and frontend.
+- **Frontend (`frontend/`):** React 19, TypeScript, Vite, and Vitest. Organized into typed models, a reusable `HttpClient`, feature API modules, hooks (`useAuth`, `useWorkspace`), and focused UI panels.
+- **Core API (`backend/`):** Java 21, Spring Boot 3.4, Spring Security (JWT + optional Google OAuth2), Spring Data JPA, PostgreSQL. Structured into independent packages (`common`, `config`, `auth`, `task`, `goal`, `approval`, `notification`, `planning`) communicating via narrow interfaces (`TaskSummaryPort`, `PlanningPort`, `TokenIssuer`, `AuthEmailSender`, `AuthRateLimiter`).
+- **Agent service (`ai-service/`):** Python 3.12, FastAPI, Pydantic v2, and optional Gemini planning. Split into `config.py`, `schemas.py`, `security.py`, `planner.py` (`PlannerProvider` protocol with `RulesPlanner`, `GeminiPlanner`, and `PlanningOrchestrator`), and `main.py` app factory.
+- **Database:** PostgreSQL 16 (H2 for automated backend tests).
+- **CI:** GitHub Actions verifies all three services (`backend`, `ai-service`, `frontend`).
 
-## Implemented in this repository
+## Implemented features
 
-- Email/password registration flow, email verification and short-lived JWT access tokens.
-- BCrypt password hashing.
-- Authenticated task endpoints with per-user task ownership.
-- Goal creation and progress tracking.
-- Deadline Guardian scheduled every 30 minutes. It creates per-user alerts for tasks overdue or due within two days.
-- Planning endpoint with an optional Gemini provider and deterministic fallback.
-- Approval request inbox with authenticated approve/reject decisions and expiry metadata.
-- Responsive dashboard for tasks, goals, planning proposals, deadline alerts and approval requests.
+- Username/password auth with BCrypt (72 UTF-8 byte enforcement), 5-strike 24-hour lockout (resets after expiry), rate limiting, and `tokenVersion`-backed JWT revocation.
+- Email OTP password recovery with uniform non-enumerating responses, 10-minute expiry, and 5-attempt cap.
+- Optional Google OAuth 2.0 / OIDC login (enabled only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; refuses auto-linking onto unverified local accounts).
+- Full task CRUD (title, priority, due date, estimate, toggle status, delete) with per-user ownership checks.
+- Goal tracking with progress slider (auto-completes at 100% and reopens below 100%) and delete.
+- Authenticated AI planning proxy (`POST /api/planning/plan`) forwarding the user's tasks to `ai-service` with optional `X-Service-Token` authentication, JSON-fence stripping, task-index deduplication, and deterministic rules fallback.
+- Approval center with SHA-256 payload integrity hash, optimistic locking (`@Version`), propose/approve/reject/cancel endpoints, and persisted `EXPIRED` transitions.
+- Deadline Guardian scheduled every 30 minutes using targeted due-date queries (`TaskSummaryPort`), DB uniqueness constraints, and dismissible alerts.
 
-## Important current limitations
+## Current limitations
 
-This is an active development foundation, not a production-complete agent platform. The following are not yet implemented:
-- Refresh-token rotation, password reset, account recovery, MFA and hardened session/device management.
-- Calendar availability sync and a capacity-aware predictive deadline model.
-- Persistent focus sessions and a validated productivity score.
-- Full multi-agent orchestration and long-running agent memory.
-- Gmail, YouTube and social publishing OAuth integrations and external action executors.
-- Approval-to-execution workers, signed payload snapshots and immutable audit-event storage.
-- Automated integration tests, migrations, rate limiting, observability and deployment hardening.
-
-Approving an approval request currently changes its approval state only. It does not send an email, publish a video or execute any external action. Do not interpret an approval record as a connected integration.
+- Approving a request updates its database state only; it does not send emails, publish videos, or call external APIs yet.
+- Refresh-token rotation, MFA, calendar sync, focus sessions, Flyway migrations, and immutable audit-event storage are not yet implemented.
+- Rate limiting is currently in-memory per backend instance (swap `AuthRateLimiter` with Redis for multi-replica deployments).
 
 ## Run locally
 
-1. Install Docker Desktop.
-2. Copy .env.example to .env.
-3. Set a unique APP_JWT_SECRET of at least 32 characters.
-4. Configure SMTP values and set APP_MAIL_ENABLED=true to enable account registration and verification email.
-5. Optionally set GEMINI_API_KEY to enable model-assisted planning. Without it, planning uses deterministic rules.
-6. Run docker compose up --build.
+1. Copy `.env.example` to `.env` and fill in `APP_JWT_SECRET` (at least 32 characters) and optional `AI_SERVICE_TOKEN`, `GEMINI_API_KEY`, SMTP, or Google OAuth credentials.
+2. Run `docker compose up --build`.
 
 Open:
-- Frontend: http://localhost:5173
-- Backend health: http://localhost:8080/api/actuator/health
-- AI service health: http://localhost:8000/health
+- Frontend: `http://localhost:5173`
+- Backend health: `http://localhost:8080/api/actuator/health`
+- AI service health: `http://localhost:8000/health`
 
-## API outline
+## API overview
 
-- POST /api/auth/register
-- POST /api/auth/verify?token=...
-- POST /api/auth/login
-- GET and POST /api/tasks
-- PATCH /api/tasks/{id}/status
-- GET and POST /api/goals
-- PATCH /api/goals/{id}/progress
-- GET and POST /api/approvals
-- POST /api/approvals/{id}/decision
-- GET /api/notifications
-- POST http://localhost:8000/plan
+- `GET /api/auth/config`
+- `POST /api/auth/register`
+- `POST /api/auth/login`
+- `POST /api/auth/forgot-password`
+- `POST /api/auth/reset-password`
+- `GET / POST / PUT /{id} / PATCH /{id}/status / DELETE /{id}` on `/api/tasks`
+- `GET / POST / PATCH /{id}/progress / DELETE /{id}` on `/api/goals`
+- `GET / POST / POST /{id}/decision / POST /{id}/cancel` on `/api/approvals`
+- `GET /api/notifications`, `PATCH /api/notifications/{id}/dismiss`
+- `POST /api/planning/plan`
 
-Protected endpoints require an Authorization: Bearer access-token header.
+Protected endpoints require `Authorization: Bearer <accessToken>`.
 
-## Security principles
+## Run tests
 
-- Agents may draft and recommend, but must not self-approve external actions.
-- Approval must be tied to the exact content, destination and account that will be used.
-- External actions must be single-use, time-limited and auditable.
-- Provider tokens must remain server-side, encrypted and scoped to the minimum permissions.
-- Configure HTTPS, secrets management, database backups, rate limits, security tests and a full audit trail before production.
-- Never commit .env, API keys, passwords or OAuth tokens.
+- **Backend:** `cd backend && mvn -B test`
+- **AI service:** `cd ai-service && pytest -v`
+- **Frontend:** `cd frontend && npm test && npm run build`

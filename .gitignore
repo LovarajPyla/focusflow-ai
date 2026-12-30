@@ -7,6 +7,8 @@ dist/
 target/
 .venv/
 __pycache__/
+.pytest_cache/
+*.tsbuildinfo
 .idea/
 .vscode/
 .DS_Store
