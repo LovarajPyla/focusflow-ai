@@ -1,52 +1,161 @@
-import {useEffect,useState} from 'react';
-import {Activity,AlertTriangle,ArrowRight,Bot,Check,Circle,Plus,ShieldCheck,Sparkles,Target,Timer,Zap,LogIn,LogOut} from 'lucide-react';
-type Task={id:string;title:string;priority:string;status:string;dueDate?:string;estimatedMinutes:number};
-type Goal={id:string;title:string;outcome?:string;targetDate?:string;progressPercent:number};
-type Approval={id:string;title:string;actionType:string;payloadPreview:string;status:string;expiresAt:string};
-type AlertItem={id:string;title:string;severity:string;createdAt:string};
-const API=import.meta.env.VITE_API_URL||'http://localhost:8080/api';
-export default function App(){
- const[token,setToken]=useState('');const[username,setUsername]=useState('');const[email,setEmail]=useState('');const[password,setPassword]=useState('');const[confirmPassword,setConfirmPassword]=useState('');const[otp,setOtp]=useState('');const[authMode,setAuthMode]=useState<'login'|'register'|'forgot'|'reset'>('login');const[authMessage,setAuthMessage]=useState('');const[authBusy,setAuthBusy]=useState(false);const[googleEnabled,setGoogleEnabled]=useState(false);
- const[tasks,setTasks]=useState<Task[]>([]);const[goals,setGoals]=useState<Goal[]>([]);const[approvals,setApprovals]=useState<Approval[]>([]);const[alerts,setAlerts]=useState<AlertItem[]>([]);const[title,setTitle]=useState('');const[goalTitle,setGoalTitle]=useState('');const[minutes,setMinutes]=useState(60);const[plan,setPlan]=useState<any>(null);const[message,setMessage]=useState('Sign in to load your private workspace');
- const headers=()=>({'Content-Type':'application/json',Authorization:'Bearer '+token});
- async function load(){const [t,g,a,n]=await Promise.all([fetch(API+'/tasks',{headers:headers()}),fetch(API+'/goals',{headers:headers()}),fetch(API+'/approvals',{headers:headers()}),fetch(API+'/notifications',{headers:headers()})]);if(t.ok)setTasks(await t.json());if(g.ok)setGoals(await g.json());if(a.ok)setApprovals(await a.json());if(n.ok)setAlerts(await n.json());setMessage('Connected · your private workspace');}
- useEffect(()=>{if(token)load().catch(()=>setMessage('Could not load workspace. Please sign in again.'));},[token]);
- useEffect(()=>{fetch(API+'/auth/config').then(r=>r.json()).then(c=>setGoogleEnabled(Boolean(c.googleEnabled))).catch(()=>setGoogleEnabled(false));const hash=new URLSearchParams(window.location.hash.slice(1));const oauthToken=hash.get('access_token');const oauthError=hash.get('auth_error');if(oauthToken){window.history.replaceState(null,'',window.location.pathname+window.location.search);setToken(oauthToken);}else if(oauthError){window.history.replaceState(null,'',window.location.pathname+window.location.search);setAuthMessage(oauthError==='google_email_not_verified'?'Google did not provide a verified email address.':'Google sign-in could not be completed. Please try again.');}},[]);
- async function auth(){
-  if(authBusy)return;setAuthMessage('');setAuthBusy(true);
-  try{
-   let endpoint='';let body:Record<string,string>={};
-   if(authMode==='login'){if(!username.trim()||!password)throw new Error('Enter your username and password.');endpoint='/auth/login';body={username:username.trim(),password};}
-   else if(authMode==='register'){if(!/^[a-z0-9._-]{3,30}$/i.test(username.trim()))throw new Error('Username must be 3–30 letters, numbers, dots, underscores or hyphens.');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))throw new Error('Enter a valid email address for account recovery.');if(password.length<8)throw new Error('Password must contain at least 8 characters.');if(password.length>72)throw new Error('Password must be 72 characters or fewer.');if(password!==confirmPassword)throw new Error('Passwords do not match.');endpoint='/auth/register';body={username:username.trim(),email:email.trim(),password,confirmPassword};}
-   else if(authMode==='forgot'){if(!email.trim())throw new Error('Enter the recovery email address.');endpoint='/auth/forgot-password';body={email:email.trim()};}
-   else {if(!email.trim()||!/^\d{6}$/.test(otp))throw new Error('Enter your email address and the six-digit code.');if(password.length<8)throw new Error('New password must contain at least 8 characters.');if(password!==confirmPassword)throw new Error('Passwords do not match.');endpoint='/auth/reset-password';body={email:email.trim(),otp,newPassword:password,confirmPassword};}
-   const response=await fetch(API+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const responseText=await response.text();let serverMessage=responseText;try{const parsed=JSON.parse(responseText);serverMessage=parsed.message||parsed.detail||parsed.error||responseText;}catch{}if(!response.ok)throw new Error(serverMessage||'Request failed ('+response.status+').');
-   if(authMode==='login'){const data=JSON.parse(responseText);if(!data.accessToken)throw new Error('The server response did not contain an access token.');setToken(data.accessToken);setAuthMessage('');}
-   else if(authMode==='register'){setAuthMode('login');setPassword('');setConfirmPassword('');setAuthMessage(serverMessage||'Account created. Please sign in.');}
-   else if(authMode==='forgot'){setAuthMode('reset');setOtp('');setPassword('');setConfirmPassword('');setAuthMessage(serverMessage||'If an account exists, a reset code has been sent.');}
-   else {setAuthMode('login');setPassword('');setConfirmPassword('');setOtp('');setAuthMessage(serverMessage||'Password updated. Please sign in.');}
-  }catch(error){const detail=error instanceof Error?error.message:'Unexpected error. Please try again.';setAuthMessage(detail.includes('Failed to fetch')?'Cannot reach the FocusFlow backend. Check that the backend container is running.':detail);}finally{setAuthBusy(false);}
- } async function addTask(){if(!title.trim())return;const r=await fetch(API+'/tasks',{method:'POST',headers:headers(),body:JSON.stringify({title:title.trim(),priority:'MEDIUM',estimatedMinutes:25})});if(r.ok){const saved=await r.json();setTasks(x=>[...x,saved]);}setTitle('');}
- async function complete(t:Task){const r=await fetch(API+'/tasks/'+t.id+'/status',{method:'PATCH',headers:headers(),body:JSON.stringify({status:'DONE'})});if(r.ok)setTasks(x=>x.map(a=>a.id===t.id?{...a,status:'DONE'}:a));}
- async function addGoal(){if(!goalTitle.trim())return;const r=await fetch(API+'/goals',{method:'POST',headers:headers(),body:JSON.stringify({title:goalTitle})});if(r.ok){const saved=await r.json();setGoals(x=>[...x,saved]);}setGoalTitle('');}
- async function decide(a:Approval,decision:'APPROVED'|'REJECTED'){const r=await fetch(API+'/approvals/'+a.id+'/decision',{method:'POST',headers:headers(),body:JSON.stringify({decision})});if(r.ok){const updated=await r.json();setApprovals(x=>x.map(v=>v.id===a.id?updated:v));}}
- async function buildPlan(){try{const r=await fetch('http://localhost:8000/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({available_minutes:minutes,tasks:tasks.map(t=>({title:t.title,priority:t.priority,due_date:t.dueDate||null,estimated_minutes:t.estimatedMinutes,status:t.status}))})});setPlan(await r.json());}catch{setPlan({warnings:['Agent service unavailable. Start Docker Compose.'],suggestions:[]});}}
- const done=tasks.filter(t=>t.status==='DONE').length;const overdue=tasks.filter(t=>t.status!=='DONE'&&t.dueDate&&t.dueDate<new Date().toISOString().slice(0,10)).length;const score=Math.round(done/Math.max(1,tasks.length)*100);
- if(!token)return <main className="auth-shell"><section className="auth-card">
-  <div className="auth-brand"><span className="auth-logo"><Sparkles size={22}/></span><div><strong>FocusFlow AI</strong><small>Personal productivity command center</small></div></div>
-  <div className="auth-heading"><span className="auth-eyebrow">{authMode==='login'?'WELCOME BACK':authMode==='register'?'GET STARTED':'ACCOUNT SECURITY'}</span><h1>{authMode==='login'?'Sign in':authMode==='register'?'Create account':authMode==='forgot'?'Reset your password':'Verify reset code'}</h1><p>{authMode==='login'?'Your goals are waiting. Sign in to continue.':authMode==='register'?'Create your private productivity workspace.':authMode==='forgot'?'We’ll send a one-time code to your recovery email.':'Enter the six-digit code sent to your recovery email and choose a new password.'}</p></div>
-  <form className="auth-form" onSubmit={e=>{e.preventDefault();auth();}}>
-   {(authMode==='login'||authMode==='register')&&<><label htmlFor="auth-username">Username</label><input id="auth-username" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={authMode==='login'?254:30} placeholder="Enter your username" value={username} onChange={e=>setUsername(e.target.value)} required/></>}
-   {(authMode==='register'||authMode==='forgot'||authMode==='reset')&&<><label htmlFor="auth-email">Recovery email</label><input id="auth-email" name="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} required/></>}
-   {authMode==='reset'&&<><label htmlFor="auth-otp">6-digit verification code</label><input id="auth-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter code" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,'').slice(0,6))} required/></>}
-   {(authMode==='login'||authMode==='register'||authMode==='reset')&&<><label htmlFor="auth-password">{authMode==='reset'?'New password':'Password'}</label><input id="auth-password" name="password" type="password" autoComplete={authMode==='login'?'current-password':'new-password'} minLength={authMode==='login'?1:8} maxLength={72} placeholder={authMode==='login'?'Enter your password':'At least 8 characters'} value={password} onChange={e=>setPassword(e.target.value)} required/></>}
-   {(authMode==='register'||authMode==='reset')&&<><label htmlFor="auth-confirm-password">Confirm password</label><input id="auth-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={72} placeholder="Re-enter your password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} required/><p className="auth-hint">Use at least 8 characters. Passwords are securely hashed before storage.</p></>}
-   <button className="auth-submit" type="submit" disabled={authBusy}>{authBusy?'Please wait…':authMode==='login'?'Sign in':authMode==='register'?'Create account':authMode==='forgot'?'Send reset code':'Update password'} <ArrowRight size={18}/></button>
-   <p className="auth-message" role="alert" aria-live="polite">{authMessage}</p>
-  </form>
-  {authMode==='login'&&<><div className="auth-forgot"><button type="button" onClick={()=>{setAuthMessage('');setAuthMode('forgot');}}>Forgot password?</button></div>{googleEnabled&&<><div className="auth-divider"><span>OR</span></div><a className="google-submit" href={API+'/oauth2/authorization/google'}><span className="google-g">G</span> Continue with Google</a></>}</>}
-  <div className="auth-switch">{authMode==='login'?<>New to FocusFlow? <button type="button" onClick={()=>{setAuthMessage('');setPassword('');setConfirmPassword('');setAuthMode('register');}}>Create an account</button></>:authMode==='register'?<>Already registered? <button type="button" onClick={()=>{setAuthMessage('');setAuthMode('login');}}>Sign in</button></>:<>Remembered your password? <button type="button" onClick={()=>{setAuthMessage('');setAuthMode('login');}}>Back to sign in</button></>}</div>
-  <p className="auth-footer">Secure access to your goals, tasks and approvals.</p>
- </section></main>;
- return <main className="wrap"><header><div className="brand"><span className="logo"><Sparkles/></span><div><b>FocusFlow AI</b><small>Personal productivity command center</small></div></div><button className="link-button" onClick={()=>{setToken('');setTasks([]);setGoals([]);setAlerts([]);}}><LogOut size={16}/> Sign out</button></header><section className="hero"><div><label>YOUR GOALS. YOUR TIME. YOUR AGENTS.</label><h1>Make room for<br/><em>what matters.</em></h1><p>Set meaningful goals. Stay ahead of deadlines. Delegate the busywork — without giving up control.</p></div><div className="hero-card"><Sparkles/><small>WORKSPACE</small><b>{message}</b><span>Agents prepare. You approve.</span></div></section><section className="metrics"><article><Target/><small>Open tasks</small><strong>{tasks.length-done}</strong></article><article><Check/><small>Completed</small><strong>{done}</strong></article><article><AlertTriangle/><small>Overdue</small><strong>{overdue}</strong></article><article><Activity/><small>Progress indicator</small><strong>{score}<sub>/100</sub></strong></article></section><section className="grid"><article className="panel"><div className="heading"><div><label>EXECUTION</label><h2>Tasks & priorities</h2></div><span>{tasks.length-done} remaining</span></div><div className="add"><input value={title} onChange={e=>setTitle(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addTask()} placeholder="What needs to get done?"/><button onClick={addTask}><Plus/></button></div>{tasks.map(t=><div className="task" key={t.id}><button className="tick" onClick={()=>complete(t)}>{t.status==='DONE'?<Check/>:<Circle/>}</button><div><b className={t.status==='DONE'?'strike':''}>{t.title}</b><small>{t.priority} · {t.estimatedMinutes} min {t.dueDate?'· Due '+t.dueDate:''}</small></div><span className={'tag '+t.priority.toLowerCase()}>{t.status==='DONE'?'DONE':t.priority}</span></div>)}</article><article className="panel agent"><div className="agent-head"><span className="bot"><Bot/></span><div><label>PLANNING AGENT</label><h2>Short on time?</h2></div></div><p>Tell your agent how much time you have. It proposes a plan for your review.</p><label>AVAILABLE TIME (MINUTES)</label><input className="minutes" type="number" min="1" max="1440" value={minutes} onChange={e=>setMinutes(+e.target.value)}/><button className="cta" onClick={buildPlan}>Prepare my plan <ArrowRight/></button>{plan&&<div className="proposal"><b><ShieldCheck/> Proposed plan · review required</b>{(plan.suggestions||[]).map((s:any)=><p key={s.task_index}>{s.title} · {s.minutes} min</p>)}{(plan.warnings||[]).map((w:string)=><p className="warn" key={w}>{w}</p>)}<button onClick={()=>setPlan(null)}>Dismiss proposal</button></div>}</article></section><section className="grid lower"><article className="panel"><Target/><div><label>GOAL TRACKER</label><h3>What are you working towards?</h3><div className="add"><input value={goalTitle} onChange={e=>setGoalTitle(e.target.value)} placeholder="Add a goal"/><button onClick={addGoal}><Plus/></button></div>{goals.map(g=><p key={g.id}>{g.title} · {g.progressPercent}%</p>)}</div></article><article className="panel"><ShieldCheck/><div><label>APPROVAL CENTER</label><h3>Actions waiting for you</h3>{approvals.filter(a=>a.status==='PENDING_APPROVAL').map(a=><div className="proposal" key={a.id}><b>{a.title}</b><p>{a.actionType}</p><p>{a.payloadPreview}</p><button onClick={()=>decide(a,'APPROVED')}>Approve</button> <button onClick={()=>decide(a,'REJECTED')}>Reject</button></div>)}{!approvals.some(a=>a.status==='PENDING_APPROVAL')&&<p>No pending approvals.</p>}</div></article><article className="panel"><AlertTriangle/><div><label>DEADLINE GUARDIAN</label><h3>Proactive alerts</h3>{alerts.slice(0,5).map(a=><p className="warn" key={a.id}>{a.severity}: {a.title}</p>)}{alerts.length===0&&<p>No deadline alerts right now.</p>}</div></article></section><footer><span>FOCUSFLOW AI</span><span>Agents suggest · You decide · External actions require approval</span></footer></main>;
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { LogOut, Sparkles } from 'lucide-react';
+import { createFocusFlowApi } from './api/focusflowApi';
+import { HttpClient } from './api/httpClient';
+import { AlertsPanel } from './components/AlertsPanel';
+import { ApprovalPanel } from './components/ApprovalPanel';
+import { AuthView } from './components/AuthView';
+import { GoalPanel } from './components/GoalPanel';
+import { MetricsBar } from './components/MetricsBar';
+import { PlanningPanel } from './components/PlanningPanel';
+import { TaskPanel } from './components/TaskPanel';
+import { useAuth } from './hooks/useAuth';
+import { useWorkspace } from './hooks/useWorkspace';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
+
+export default function App() {
+  const [token, setTokenState] = useState('');
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+
+  const [sessionNotice, setSessionNotice] = useState('');
+
+  const setToken = useCallback((next: string) => {
+    tokenRef.current = next;
+    setTokenState(next);
+    if (next) {
+      setSessionNotice('');
+    }
+  }, []);
+
+  const api = useMemo(() => {
+    const client = new HttpClient({
+      baseUrl: API_URL,
+      getToken: () => tokenRef.current,
+      onUnauthorized: () => {
+        tokenRef.current = '';
+        setTokenState('');
+        setSessionNotice('Your session expired. Please sign in again.');
+      },
+    });
+    return createFocusFlowApi(client);
+  }, []);
+
+  const auth = useAuth(api, token, setToken);
+  const workspace = useWorkspace(api, token);
+
+  const handleSignOut = useCallback(() => {
+    setToken('');
+    workspace.reset();
+    auth.setAuthMessage('');
+  }, [auth, setToken, workspace]);
+
+  if (!token) {
+    return (
+      <AuthView
+        apiUrl={API_URL}
+        authMode={auth.authMode}
+        switchMode={auth.switchMode}
+        username={auth.username}
+        setUsername={auth.setUsername}
+        email={auth.email}
+        setEmail={auth.setEmail}
+        password={auth.password}
+        setPassword={auth.setPassword}
+        confirmPassword={auth.confirmPassword}
+        setConfirmPassword={auth.setConfirmPassword}
+        otp={auth.otp}
+        setOtp={auth.setOtp}
+        authMessage={auth.authMessage || sessionNotice}
+        authBusy={auth.authBusy}
+        googleEnabled={auth.googleEnabled}
+        onSubmit={auth.submit}
+      />
+    );
+  }
+
+  return (
+    <main className="wrap">
+      <header>
+        <div className="brand">
+          <span className="logo">
+            <Sparkles />
+          </span>
+          <div>
+            <b>FocusFlow AI</b>
+            <small>Personal productivity command center</small>
+          </div>
+        </div>
+        <button type="button" className="link-button" onClick={handleSignOut}>
+          <LogOut size={16} /> Sign out
+        </button>
+      </header>
+
+      {workspace.errorMessage && (
+        <div className="error-banner" role="alert">
+          <span>{workspace.errorMessage}</span>
+          <button type="button" onClick={() => workspace.setErrorMessage('')}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <section className="hero">
+        <div>
+          <label>YOUR GOALS. YOUR TIME. YOUR AGENTS.</label>
+          <h1>
+            Make room for
+            <br />
+            <em>what matters.</em>
+          </h1>
+          <p>Set meaningful goals. Stay ahead of deadlines. Delegate the busywork — without giving up control.</p>
+        </div>
+        <div className="hero-card">
+          <Sparkles />
+          <small>WORKSPACE</small>
+          <b>{workspace.statusMessage}</b>
+          <span>Agents prepare. You approve.</span>
+        </div>
+      </section>
+
+      <MetricsBar tasks={workspace.tasks} />
+
+      <section className="grid">
+        <TaskPanel
+          tasks={workspace.tasks}
+          onAdd={workspace.addTask}
+          onToggle={workspace.toggleTaskStatus}
+          onDelete={workspace.deleteTask}
+        />
+        <PlanningPanel
+          plan={workspace.plan}
+          busy={workspace.planningBusy}
+          onBuild={workspace.buildPlan}
+          onDismiss={() => workspace.setPlan(null)}
+        />
+      </section>
+
+      <section className="grid lower">
+        <GoalPanel
+          goals={workspace.goals}
+          onAdd={workspace.addGoal}
+          onProgress={workspace.updateGoalProgress}
+          onDelete={workspace.deleteGoal}
+        />
+        <ApprovalPanel
+          approvals={workspace.approvals}
+          onPropose={workspace.proposeApproval}
+          onDecide={workspace.decideApproval}
+          onCancel={workspace.cancelApproval}
+        />
+        <AlertsPanel alerts={workspace.alerts} onDismiss={workspace.dismissAlert} />
+      </section>
+
+      <footer>
+        <span>FOCUSFLOW AI</span>
+        <span>Agents suggest · You decide · External actions require approval</span>
+      </footer>
+    </main>
+  );
 }
