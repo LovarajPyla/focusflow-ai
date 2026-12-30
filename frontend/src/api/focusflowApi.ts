@@ -23,6 +23,14 @@ export function createFocusFlowApi(client: HttpClient) {
           { method: 'POST', body: JSON.stringify({ username, password }) },
           false,
         ),
+      refresh: () => client.request<AuthResponse>('/auth/refresh', { method: 'POST' }, false),
+      logout: () => client.request<void>('/auth/logout', { method: 'POST' }, false),
+      exchangeOAuthCode: (code: string) =>
+        client.request<AuthResponse>(
+          '/auth/oauth/exchange',
+          { method: 'POST', body: JSON.stringify({ code }) },
+          false,
+        ),
       register: (username: string, email: string, password: string, confirmPassword: string) =>
         client.request<string>(
           '/auth/register',
@@ -46,6 +54,8 @@ export function createFocusFlowApi(client: HttpClient) {
       list: () => client.request<Task[]>('/tasks'),
       create: (input: CreateTaskInput) =>
         client.request<Task>('/tasks', { method: 'POST', body: JSON.stringify(input) }),
+      update: (id: string, input: CreateTaskInput) =>
+        client.request<Task>(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
       updateStatus: (id: string, status: TaskStatus) =>
         client.request<Task>(`/tasks/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
       remove: (id: string) => client.request<void>(`/tasks/${id}`, { method: 'DELETE' }),

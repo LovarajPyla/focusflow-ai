@@ -233,9 +233,24 @@ footer,
   margin-bottom: 12px;
 }
 
+.task-edit {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid #292d3c;
+  padding: 12px 0;
+}
+
+.task-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
 .add input,
 .task-meta-inputs select,
 .task-meta-inputs input,
+.task-edit input,
+.task-edit select,
 .minutes,
 .proposal input,
 .proposal textarea {
@@ -409,6 +424,22 @@ footer,
   display: inline-flex;
   align-items: center;
   gap: 7px;
+}
+
+.mini-btn.ghost {
+  background: transparent;
+  border: 1px solid #3d4056;
+  color: #b5b8cb;
+}
+
+.mini-btn.active {
+  background: #674ec7;
+}
+
+.hash-note {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  color: #8f93a8 !important;
 }
 
 .warn {

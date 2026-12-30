@@ -77,18 +77,39 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     [api, reportError],
   );
 
-  const toggleTaskStatus = useCallback(
-    async (task: Task) => {
-      const nextStatus: TaskStatus = task.status === 'DONE' ? 'TODO' : 'DONE';
+  const updateTask = useCallback(
+    async (id: string, input: CreateTaskInput): Promise<boolean> => {
       try {
         setErrorMessage('');
-        const updated = await api.tasks.updateStatus(task.id, nextStatus);
-        setTasks((prev) => prev.map((item) => (item.id === task.id ? updated : item)));
+        const updated = await api.tasks.update(id, input);
+        setTasks((prev) => prev.map((item) => (item.id === id ? updated : item)));
+        return true;
+      } catch (error) {
+        reportError(error, 'Could not update task.');
+        return false;
+      }
+    },
+    [api, reportError],
+  );
+
+  const setTaskStatus = useCallback(
+    async (id: string, nextStatus: TaskStatus) => {
+      try {
+        setErrorMessage('');
+        const updated = await api.tasks.updateStatus(id, nextStatus);
+        setTasks((prev) => prev.map((item) => (item.id === id ? updated : item)));
       } catch (error) {
         reportError(error, 'Could not update task status.');
       }
     },
     [api, reportError],
+  );
+
+  const toggleTaskStatus = useCallback(
+    async (task: Task) => {
+      await setTaskStatus(task.id, task.status === 'DONE' ? 'TODO' : 'DONE');
+    },
+    [setTaskStatus],
   );
 
   const deleteTask = useCallback(
@@ -239,6 +260,8 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     planningBusy,
     reset,
     addTask,
+    updateTask,
+    setTaskStatus,
     toggleTaskStatus,
     deleteTask,
     addGoal,

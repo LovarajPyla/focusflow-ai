@@ -30,9 +30,28 @@ export default function App() {
   }, []);
 
   const api = useMemo(() => {
+    const refreshClient = new HttpClient({
+      baseUrl: API_URL,
+      getToken: () => '',
+    });
+    const refreshApi = createFocusFlowApi(refreshClient);
+
     const client = new HttpClient({
       baseUrl: API_URL,
       getToken: () => tokenRef.current,
+      refreshAccessToken: async () => {
+        try {
+          const refreshed = await refreshApi.auth.refresh();
+          if (refreshed.accessToken) {
+            tokenRef.current = refreshed.accessToken;
+            setTokenState(refreshed.accessToken);
+            return refreshed.accessToken;
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      },
       onUnauthorized: () => {
         tokenRef.current = '';
         setTokenState('');
@@ -45,11 +64,26 @@ export default function App() {
   const auth = useAuth(api, token, setToken);
   const workspace = useWorkspace(api, token);
 
-  const handleSignOut = useCallback(() => {
+  const handleSignOut = useCallback(async () => {
+    try {
+      await api.auth.logout();
+    } catch {
+      // Clear local state even if backend logout fails.
+    }
     setToken('');
     workspace.reset();
     auth.setAuthMessage('');
-  }, [auth, setToken, workspace]);
+  }, [api, auth, setToken, workspace]);
+
+  if (auth.bootstrapping && !token) {
+    return (
+      <main className="auth-shell">
+        <section className="auth-card">
+          <p className="muted">Checking session…</p>
+        </section>
+      </main>
+    );
+  }
 
   if (!token) {
     return (
@@ -125,6 +159,8 @@ export default function App() {
         <TaskPanel
           tasks={workspace.tasks}
           onAdd={workspace.addTask}
+          onUpdate={workspace.updateTask}
+          onStatusChange={workspace.setTaskStatus}
           onToggle={workspace.toggleTaskStatus}
           onDelete={workspace.deleteTask}
         />

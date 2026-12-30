@@ -11,11 +11,14 @@ interface ApprovalPanelProps {
 
 export function ApprovalPanel({ approvals, onPropose, onDecide, onCancel }: ApprovalPanelProps) {
   const [showForm, setShowForm] = useState(false);
+  const [view, setView] = useState<'pending' | 'history'>('pending');
   const [actionType, setActionType] = useState('EMAIL_SEND');
   const [title, setTitle] = useState('');
   const [payloadPreview, setPayloadPreview] = useState('');
 
   const pending = approvals.filter((item) => item.status === 'PENDING_APPROVAL');
+  const history = approvals.filter((item) => item.status !== 'PENDING_APPROVAL');
+  const visible = view === 'pending' ? pending : history;
 
   async function handleSubmit() {
     if (!title.trim() || !payloadPreview.trim()) return;
@@ -28,6 +31,7 @@ export function ApprovalPanel({ approvals, onPropose, onDecide, onCancel }: Appr
       setTitle('');
       setPayloadPreview('');
       setShowForm(false);
+      setView('pending');
     }
   }
 
@@ -40,9 +44,18 @@ export function ApprovalPanel({ approvals, onPropose, onDecide, onCancel }: Appr
             <label>APPROVAL CENTER</label>
             <h3>Actions waiting for you</h3>
           </div>
-          <button type="button" className="mini-btn" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Close' : 'New'}
-          </button>
+          <div className="btn-row">
+            <button
+              type="button"
+              className={`mini-btn ${view === 'history' ? 'active' : 'ghost'}`}
+              onClick={() => setView(view === 'pending' ? 'history' : 'pending')}
+            >
+              {view === 'pending' ? `History (${history.length})` : `Pending (${pending.length})`}
+            </button>
+            <button type="button" className="mini-btn" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? 'Close' : 'New'}
+            </button>
+          </div>
         </div>
 
         {showForm && (
@@ -72,25 +85,35 @@ export function ApprovalPanel({ approvals, onPropose, onDecide, onCancel }: Appr
           </div>
         )}
 
-        {pending.map((item) => (
+        {visible.map((item) => (
           <div className="proposal" key={item.id}>
-            <b>{item.title}</b>
+            <div className="goal-row">
+              <b>{item.title}</b>
+              <span className="tag">{item.status.replace('_', ' ')}</span>
+            </div>
             <p>{item.actionType}</p>
             <p>{item.payloadPreview}</p>
-            <div className="btn-row">
-              <button type="button" onClick={() => onDecide(item.id, 'APPROVED')}>
-                Approve
-              </button>
-              <button type="button" onClick={() => onDecide(item.id, 'REJECTED')}>
-                Reject
-              </button>
-              <button type="button" onClick={() => onCancel(item.id)}>
-                Cancel
-              </button>
-            </div>
+            {item.payloadHash && (
+              <p className="hash-note">SHA-256: {item.payloadHash.slice(0, 12)}…</p>
+            )}
+            {item.status === 'PENDING_APPROVAL' && (
+              <div className="btn-row">
+                <button type="button" onClick={() => onDecide(item.id, 'APPROVED')}>
+                  Approve
+                </button>
+                <button type="button" onClick={() => onDecide(item.id, 'REJECTED')}>
+                  Reject
+                </button>
+                <button type="button" onClick={() => onCancel(item.id)}>
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         ))}
-        {pending.length === 0 && <p>No pending approvals.</p>}
+        {visible.length === 0 && (
+          <p>{view === 'pending' ? 'No pending approvals.' : 'No past approval decisions yet.'}</p>
+        )}
       </div>
     </article>
   );

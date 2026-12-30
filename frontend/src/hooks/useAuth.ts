@@ -20,25 +20,67 @@ export function useAuth(api: FocusFlowApi, token: string, setToken: (next: strin
   const [authMessage, setAuthMessage] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     api.auth
       .config()
-      .then((cfg) => setGoogleEnabled(Boolean(cfg.googleEnabled)))
-      .catch(() => setGoogleEnabled(false));
+      .then((cfg) => active && setGoogleEnabled(Boolean(cfg.googleEnabled)))
+      .catch(() => active && setGoogleEnabled(false));
 
     const hash = new URLSearchParams(window.location.hash.slice(1));
-    const oauthToken = hash.get('access_token');
+    const oauthCode = hash.get('oauth_code');
     const oauthError = hash.get('auth_error');
-    if (oauthToken) {
+
+    if (oauthCode) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      setToken(oauthToken);
-    } else if (oauthError) {
+      api.auth
+        .exchangeOAuthCode(oauthCode)
+        .then((session) => {
+          if (active && session.accessToken) {
+            setToken(session.accessToken);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setAuthMessage('Google sign-in code expired or was already used. Please try again.');
+          }
+        })
+        .finally(() => active && setBootstrapping(false));
+      return () => {
+        active = false;
+      };
+    }
+
+    if (oauthError) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       setAuthMessage(
         OAUTH_ERROR_MESSAGES[oauthError] ?? 'Google sign-in could not be completed. Please try again.',
       );
+      setBootstrapping(false);
+      return () => {
+        active = false;
+      };
     }
+
+    // Silently restore session from the HttpOnly refresh cookie on page reload.
+    api.auth
+      .refresh()
+      .then((session) => {
+        if (active && session.accessToken) {
+          setToken(session.accessToken);
+        }
+      })
+      .catch(() => {
+        // No active refresh cookie; stay on sign-in screen.
+      })
+      .finally(() => active && setBootstrapping(false));
+
+    return () => {
+      active = false;
+    };
   }, [api, setToken]);
 
   const switchMode = useCallback((next: AuthMode) => {
@@ -129,6 +171,7 @@ export function useAuth(api: FocusFlowApi, token: string, setToken: (next: strin
 
   return {
     token,
+    bootstrapping,
     authMode,
     switchMode,
     username,
