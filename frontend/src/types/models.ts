@@ -12,6 +12,7 @@ export interface Task {
   status: TaskStatus;
   dueDate?: string | null;
   estimatedMinutes: number;
+  goalId?: string | null;
   createdAt?: string;
 }
 
@@ -21,6 +22,15 @@ export interface CreateTaskInput {
   priority: Priority;
   dueDate?: string | null;
   estimatedMinutes: number;
+  goalId?: string | null;
+}
+
+export interface GoalMilestone {
+  id: string;
+  goalId: string;
+  title: string;
+  completed: boolean;
+  createdAt: string;
 }
 
 export interface Goal {

@@ -290,6 +290,58 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     [api, reportError],
   );
 
+  const loadMilestones = useCallback(
+    async (goalId: string) => {
+      try {
+        return await api.goals.listMilestones(goalId);
+      } catch (error) {
+        reportError(error, 'Could not load milestones.');
+        return [];
+      }
+    },
+    [api, reportError],
+  );
+
+  const addMilestone = useCallback(
+    async (goalId: string, title: string) => {
+      try {
+        setErrorMessage('');
+        return await api.goals.addMilestone(goalId, title);
+      } catch (error) {
+        reportError(error, 'Could not add milestone.');
+        return null;
+      }
+    },
+    [api, reportError],
+  );
+
+  const toggleMilestone = useCallback(
+    async (goalId: string, milestoneId: string) => {
+      try {
+        setErrorMessage('');
+        return await api.goals.toggleMilestone(goalId, milestoneId);
+      } catch (error) {
+        reportError(error, 'Could not update milestone.');
+        return null;
+      }
+    },
+    [api, reportError],
+  );
+
+  const deleteMilestone = useCallback(
+    async (goalId: string, milestoneId: string): Promise<boolean> => {
+      try {
+        setErrorMessage('');
+        await api.goals.removeMilestone(goalId, milestoneId);
+        return true;
+      } catch (error) {
+        reportError(error, 'Could not delete milestone.');
+        return false;
+      }
+    },
+    [api, reportError],
+  );
+
   return {
     profile,
     tasks,
@@ -314,6 +366,10 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     addGoal,
     updateGoalProgress,
     deleteGoal,
+    loadMilestones,
+    addMilestone,
+    toggleMilestone,
+    deleteMilestone,
     proposeApproval,
     decideApproval,
     cancelApproval,

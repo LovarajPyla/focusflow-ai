@@ -286,9 +286,33 @@ footer,
 
 .task-meta-inputs {
   display: grid;
-  grid-template-columns: 1fr 90px 140px;
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.milestone-box {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #2e3247;
+  background: #10131e;
+}
+
+.add.compact {
+  margin: 0 0 8px;
+}
+
+.milestone-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 11px;
+}
+
+.milestone-row > span {
+  flex: 1;
 }
 
 .task-edit {

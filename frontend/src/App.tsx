@@ -166,6 +166,7 @@ export default function App() {
       <section className="grid">
         <TaskPanel
           tasks={workspace.tasks}
+          goals={workspace.goals}
           onAdd={workspace.addTask}
           onUpdate={workspace.updateTask}
           onStatusChange={workspace.setTaskStatus}
@@ -186,6 +187,10 @@ export default function App() {
           onAdd={workspace.addGoal}
           onProgress={workspace.updateGoalProgress}
           onDelete={workspace.deleteGoal}
+          onLoadMilestones={workspace.loadMilestones}
+          onAddMilestone={workspace.addMilestone}
+          onToggleMilestone={workspace.toggleMilestone}
+          onDeleteMilestone={workspace.deleteMilestone}
         />
         <ApprovalPanel
           approvals={workspace.approvals}

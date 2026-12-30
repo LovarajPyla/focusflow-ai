@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Check, Circle, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { CreateTaskInput, Priority, Task, TaskStatus } from '../types/models';
+import type { CreateTaskInput, Goal, Priority, Task, TaskStatus } from '../types/models';
 
 interface TaskPanelProps {
   tasks: Task[];
+  goals: Goal[];
   onAdd: (input: CreateTaskInput) => Promise<boolean>;
   onUpdate: (id: string, input: CreateTaskInput) => Promise<boolean>;
   onStatusChange: (id: string, status: TaskStatus) => void;
@@ -11,11 +12,21 @@ interface TaskPanelProps {
   onDelete: (id: string) => void;
 }
 
-export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, onDelete }: TaskPanelProps) {
+export function TaskPanel({
+  tasks,
+  goals,
+  onAdd,
+  onUpdate,
+  onStatusChange,
+  onToggle,
+  onDelete,
+}: TaskPanelProps) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<Priority>('MEDIUM');
   const [estimatedMinutes, setEstimatedMinutes] = useState(25);
   const [dueDate, setDueDate] = useState('');
+  const [goalId, setGoalId] = useState('');
+  const [filter, setFilter] = useState<'ALL' | 'OPEN' | 'DONE'>('ALL');
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -23,8 +34,15 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
   const [editMinutes, setEditMinutes] = useState(25);
   const [editDueDate, setEditDueDate] = useState('');
   const [editStatus, setEditStatus] = useState<TaskStatus>('TODO');
+  const [editGoalId, setEditGoalId] = useState('');
 
+  const goalTitleById = new Map(goals.map((g) => [g.id, g.title]));
   const remaining = tasks.filter((task) => task.status !== 'DONE').length;
+  const visibleTasks = tasks.filter((task) => {
+    if (filter === 'OPEN') return task.status !== 'DONE';
+    if (filter === 'DONE') return task.status === 'DONE';
+    return true;
+  });
 
   async function handleAdd() {
     if (!title.trim()) return;
@@ -33,12 +51,14 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
       priority,
       estimatedMinutes: Math.max(1, Math.min(1440, estimatedMinutes || 25)),
       dueDate: dueDate || null,
+      goalId: goalId || null,
     });
     if (ok) {
       setTitle('');
       setDueDate('');
       setEstimatedMinutes(25);
       setPriority('MEDIUM');
+      setGoalId('');
     }
   }
 
@@ -49,6 +69,7 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
     setEditMinutes(task.estimatedMinutes);
     setEditDueDate(task.dueDate || '');
     setEditStatus(task.status);
+    setEditGoalId(task.goalId || '');
   }
 
   async function saveEdit(task: Task) {
@@ -58,6 +79,7 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
       priority: editPriority,
       estimatedMinutes: Math.max(1, Math.min(1440, editMinutes || 25)),
       dueDate: editDueDate || null,
+      goalId: editGoalId || null,
     });
     if (ok) {
       if (editStatus !== task.status) {
@@ -74,7 +96,18 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
           <label>EXECUTION</label>
           <h2>Tasks &amp; priorities</h2>
         </div>
-        <span>{remaining} remaining</span>
+        <div className="btn-row">
+          {(['ALL', 'OPEN', 'DONE'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`mini-btn ${filter === mode ? 'active' : 'ghost'}`}
+              onClick={() => setFilter(mode)}
+            >
+              {mode === 'ALL' ? `All (${tasks.length})` : mode === 'OPEN' ? `Open (${remaining})` : 'Done'}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="add">
@@ -116,11 +149,23 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
           value={dueDate}
           onChange={(e) => setDueDate(e.target.value)}
         />
+        <select
+          aria-label="Link task to goal"
+          value={goalId}
+          onChange={(e) => setGoalId(e.target.value)}
+        >
+          <option value="">No goal</option>
+          {goals.map((goal) => (
+            <option key={goal.id} value={goal.id}>
+              {goal.title}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {tasks.length === 0 && <p className="muted">No tasks yet. Add one above to get started.</p>}
+      {visibleTasks.length === 0 && <p className="muted">No tasks match this filter.</p>}
 
-      {tasks.map((task) =>
+      {visibleTasks.map((task) =>
         editingId === task.id ? (
           <div className="task-edit" key={task.id}>
             <input
@@ -163,6 +208,18 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
                 value={editDueDate}
                 onChange={(e) => setEditDueDate(e.target.value)}
               />
+              <select
+                aria-label="Edit linked goal"
+                value={editGoalId}
+                onChange={(e) => setEditGoalId(e.target.value)}
+              >
+                <option value="">No goal</option>
+                {goals.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    {goal.title}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="btn-row">
               <button type="button" className="mini-btn" onClick={() => saveEdit(task)}>
@@ -188,6 +245,9 @@ export function TaskPanel({ tasks, onAdd, onUpdate, onStatusChange, onToggle, on
               <small>
                 {task.status.replace('_', ' ')} · {task.priority} · {task.estimatedMinutes} min
                 {task.dueDate ? ` · Due ${task.dueDate}` : ''}
+                {task.goalId && goalTitleById.get(task.goalId)
+                  ? ` · Goal: ${goalTitleById.get(task.goalId)}`
+                  : ''}
               </small>
             </div>
             <span className={`tag ${task.priority.toLowerCase()}`}>

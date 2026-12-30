@@ -363,6 +363,93 @@ class FocusFlowApiIntegrationTest {
                 .andExpect(jsonPath("$.emailVerified").value(true));
     }
 
+    @Test
+    void taskGoalLinkingFilteringPaginationAndMilestonesWork() throws Exception {
+        String alice = registerAndLogin("slice2_alice", "slice2_alice@example.com", "StrongPass123!");
+        String bob = registerAndLogin("slice2_bob", "slice2_bob@example.com", "StrongPass123!");
+
+        MvcResult goalRes = mvc.perform(post("/goals")
+                        .header("Authorization", "Bearer " + alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Ship beta\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String goalId = mapper.readTree(goalRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Bob cannot link his task to Alice's goal
+        mvc.perform(post("/tasks")
+                        .header("Authorization", "Bearer " + bob)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Sneaky","priority":"LOW","estimatedMinutes":10,"goalId":"%s"}
+                                """.formatted(goalId)))
+                .andExpect(status().isNotFound());
+
+        // Alice creates two tasks linked to goalId and one unlinked task
+        mvc.perform(post("/tasks")
+                        .header("Authorization", "Bearer " + alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"API docs","priority":"HIGH","estimatedMinutes":30,"goalId":"%s"}
+                                """.formatted(goalId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.goalId").value(goalId));
+
+        mvc.perform(post("/tasks")
+                        .header("Authorization", "Bearer " + alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Release notes","priority":"MEDIUM","estimatedMinutes":20,"goalId":"%s"}
+                                """.formatted(goalId)))
+                .andExpect(status().isCreated());
+
+        mvc.perform(post("/tasks")
+                        .header("Authorization", "Bearer " + alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Groceries","priority":"LOW","estimatedMinutes":15}
+                                """))
+                .andExpect(status().isCreated());
+
+        // Filtering by goalId returns only the 2 linked tasks
+        mvc.perform(get("/tasks").param("goalId", goalId)
+                        .header("Authorization", "Bearer " + alice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+
+        // Pagination endpoint returns page envelope
+        mvc.perform(get("/tasks/page").param("page", "0").param("size", "2")
+                        .header("Authorization", "Bearer " + alice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.totalItems").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        // Milestone CRUD
+        MvcResult msRes = mvc.perform(post("/goals/" + goalId + "/milestones")
+                        .header("Authorization", "Bearer " + alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Write tests\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.completed").value(false))
+                .andReturn();
+        String msId = mapper.readTree(msRes.getResponse().getContentAsString()).get("id").asText();
+
+        mvc.perform(patch("/goals/" + goalId + "/milestones/" + msId + "/toggle")
+                        .header("Authorization", "Bearer " + alice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed").value(true));
+
+        mvc.perform(get("/goals/" + goalId + "/milestones")
+                        .header("Authorization", "Bearer " + alice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+
+        mvc.perform(delete("/goals/" + goalId + "/milestones/" + msId)
+                        .header("Authorization", "Bearer " + alice))
+                .andExpect(status().isNoContent());
+    }
+
     private String registerAndLogin(String username, String email, String password) throws Exception {
         mvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -36,17 +36,28 @@ public class Task {
     private Integer estimatedMinutes = 25;
     private Instant createdAt = Instant.now();
 
+    @Column(name = "goal_id")
+    private String goalId;
+
     @Column(nullable = false)
     private String ownerId;
 
     protected Task() {}
 
-    public Task(String title, String description, Priority priority, LocalDate dueDate, Integer estimatedMinutes, String ownerId) {
+    public Task(
+            String title,
+            String description,
+            Priority priority,
+            LocalDate dueDate,
+            Integer estimatedMinutes,
+            String goalId,
+            String ownerId) {
         this.title = title;
         this.description = description;
         this.priority = priority;
         this.dueDate = dueDate;
         this.estimatedMinutes = estimatedMinutes;
+        this.goalId = goalId;
         this.ownerId = ownerId;
     }
 
@@ -58,13 +69,20 @@ public class Task {
     public LocalDate getDueDate() { return dueDate; }
     public Integer getEstimatedMinutes() { return estimatedMinutes; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getGoalId() { return goalId; }
     public String getOwnerId() { return ownerId; }
 
     public void setStatus(TaskStatus status) {
         this.status = status;
     }
 
-    public void updateDetails(String title, String description, Priority priority, LocalDate dueDate, Integer estimatedMinutes) {
+    public void updateDetails(
+            String title,
+            String description,
+            Priority priority,
+            LocalDate dueDate,
+            Integer estimatedMinutes,
+            String goalId) {
         if (title != null && !title.isBlank()) {
             this.title = title.trim();
         }
@@ -78,5 +96,6 @@ public class Task {
         if (estimatedMinutes != null) {
             this.estimatedMinutes = estimatedMinutes;
         }
+        this.goalId = goalId;
     }
 }

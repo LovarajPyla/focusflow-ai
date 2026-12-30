@@ -7,6 +7,7 @@ import type {
   CreateApprovalInput,
   CreateTaskInput,
   Goal,
+  GoalMilestone,
   PlanResponse,
   Task,
   TaskStatus,
@@ -84,6 +85,19 @@ export function createFocusFlowApi(client: HttpClient) {
           body: JSON.stringify({ progressPercent }),
         }),
       remove: (id: string) => client.request<void>(`/goals/${id}`, { method: 'DELETE' }),
+      listMilestones: (goalId: string) =>
+        client.request<GoalMilestone[]>(`/goals/${goalId}/milestones`),
+      addMilestone: (goalId: string, title: string) =>
+        client.request<GoalMilestone>(`/goals/${goalId}/milestones`, {
+          method: 'POST',
+          body: JSON.stringify({ title }),
+        }),
+      toggleMilestone: (goalId: string, milestoneId: string) =>
+        client.request<GoalMilestone>(`/goals/${goalId}/milestones/${milestoneId}/toggle`, {
+          method: 'PATCH',
+        }),
+      removeMilestone: (goalId: string, milestoneId: string) =>
+        client.request<void>(`/goals/${goalId}/milestones/${milestoneId}`, { method: 'DELETE' }),
     },
     approvals: {
       list: () => client.request<Approval[]>('/approvals'),

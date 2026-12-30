@@ -28,6 +28,7 @@ public class GoalController {
             LocalDate targetDate) {}
 
     public record Progress(@Min(0) @Max(100) int progressPercent) {}
+    public record CreateMilestone(@NotBlank @Size(max = 180) String title) {}
 
     private final GoalService service;
 
@@ -58,5 +59,36 @@ public class GoalController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable String id, Authentication authentication) {
         service.delete(id, authentication.getName());
+    }
+
+    @GetMapping("/{id}/milestones")
+    public List<GoalMilestone> listMilestones(@PathVariable String id, Authentication authentication) {
+        return service.listMilestones(id, authentication.getName());
+    }
+
+    @PostMapping("/{id}/milestones")
+    @ResponseStatus(HttpStatus.CREATED)
+    public GoalMilestone addMilestone(
+            @PathVariable String id,
+            @Valid @RequestBody CreateMilestone request,
+            Authentication authentication) {
+        return service.addMilestone(id, authentication.getName(), request.title());
+    }
+
+    @PatchMapping("/{id}/milestones/{milestoneId}/toggle")
+    public GoalMilestone toggleMilestone(
+            @PathVariable String id,
+            @PathVariable String milestoneId,
+            Authentication authentication) {
+        return service.toggleMilestone(id, milestoneId, authentication.getName());
+    }
+
+    @DeleteMapping("/{id}/milestones/{milestoneId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMilestone(
+            @PathVariable String id,
+            @PathVariable String milestoneId,
+            Authentication authentication) {
+        service.deleteMilestone(id, milestoneId, authentication.getName());
     }
 }
