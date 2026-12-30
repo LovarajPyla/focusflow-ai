@@ -46,6 +46,8 @@ class FocusFlowApiIntegrationTest {
     @Autowired private ObjectMapper mapper;
     @Autowired private ApprovalRepository approvalRepository;
     @Autowired private DeadlineGuardian deadlineGuardian;
+    @Autowired private ai.focusflow.auth.UserRepository userRepository;
+    @Autowired private ai.focusflow.auth.OAuthCodeExchangeService oauthCodeExchangeService;
 
     @MockitoBean private AuthEmailSender emailSender;
     @MockitoBean private PlanningPort planningPort;
@@ -248,6 +250,68 @@ class FocusFlowApiIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty());
+    }
+
+    @Test
+    void refreshTokenRotationDetectsReuseLogoutRevokesAndOAuthCodeIsSingleUse() throws Exception {
+        mvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"session_user","email":"session_user@example.com","password":"StrongPass123!","confirmPassword":"StrongPass123!"}
+                                """))
+                .andExpect(status().isCreated());
+
+        // Login returns HttpOnly refresh cookie
+        MvcResult loginResult = mvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"session_user","password":"StrongPass123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String setCookie1 = loginResult.getResponse().getHeader("Set-Cookie");
+        assertThat(setCookie1).contains("ff_refresh=").contains("HttpOnly").contains("SameSite=Lax");
+        jakarta.servlet.http.Cookie cookie1 = loginResult.getResponse().getCookie("ff_refresh");
+        assertThat(cookie1).isNotNull();
+
+        // Rotate refresh token -> receives a different token
+        MvcResult rotateResult = mvc.perform(post("/auth/refresh").cookie(cookie1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andReturn();
+        jakarta.servlet.http.Cookie cookie2 = rotateResult.getResponse().getCookie("ff_refresh");
+        assertThat(cookie2).isNotNull();
+        assertThat(cookie2.getValue()).isNotEqualTo(cookie1.getValue());
+
+        // Reusing old cookie1 fails with 401 AND revokes cookie2's entire family
+        mvc.perform(post("/auth/refresh").cookie(cookie1))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/auth/refresh").cookie(cookie2))
+                .andExpect(status().isUnauthorized());
+
+        // OAuth one-time code exchange returns accessToken + refresh cookie and rejects replay
+        String userId = userRepository.findByUsernameIgnoreCase("session_user").orElseThrow().getId();
+        String code = oauthCodeExchangeService.createCode(userId);
+        MvcResult exchangeResult = mvc.perform(post("/auth/oauth/exchange")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + code + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andReturn();
+        jakarta.servlet.http.Cookie oauthCookie = exchangeResult.getResponse().getCookie("ff_refresh");
+        assertThat(oauthCookie).isNotNull();
+
+        // Replay of the same OAuth code fails
+        mvc.perform(post("/auth/oauth/exchange")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + code + "\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // Logout revokes the cookie and clears it
+        mvc.perform(post("/auth/logout").cookie(oauthCookie))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/auth/refresh").cookie(oauthCookie))
+                .andExpect(status().isUnauthorized());
     }
 
     private String registerAndLogin(String username, String email, String password) throws Exception {

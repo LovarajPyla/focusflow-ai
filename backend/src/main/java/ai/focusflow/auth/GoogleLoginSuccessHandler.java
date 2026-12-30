@@ -16,12 +16,15 @@ public class GoogleLoginSuccessHandler implements AuthenticationSuccessHandler {
     private static final Logger log = LoggerFactory.getLogger(GoogleLoginSuccessHandler.class);
 
     private final GoogleOAuthAccountService accountService;
+    private final OAuthCodeExchangeService codeExchangeService;
     private final String frontendUrl;
 
     public GoogleLoginSuccessHandler(
             GoogleOAuthAccountService accountService,
+            OAuthCodeExchangeService codeExchangeService,
             @Value("${app.frontend-url:http://localhost:5173}") String frontendUrl) {
         this.accountService = accountService;
+        this.codeExchangeService = codeExchangeService;
         this.frontendUrl = frontendUrl.endsWith("/") ? frontendUrl.substring(0, frontendUrl.length() - 1) : frontendUrl;
     }
 
@@ -32,11 +35,12 @@ public class GoogleLoginSuccessHandler implements AuthenticationSuccessHandler {
             Authentication authentication) throws IOException {
         OAuth2User principal = (OAuth2User) authentication.getPrincipal();
         try {
-            String token = accountService.authenticateOrCreate(
+            AppUser user = accountService.authenticateOrCreateUser(
                     principal.getAttribute("sub"),
                     principal.getAttribute("email"),
                     principal.getAttribute("email_verified"));
-            response.sendRedirect(frontendUrl + "/#access_token=" + token);
+            String code = codeExchangeService.createCode(user.getId());
+            response.sendRedirect(frontendUrl + "/#oauth_code=" + code);
         } catch (GoogleOAuthAccountService.GoogleAuthException exception) {
             response.sendRedirect(frontendUrl + "/#auth_error=" + exception.getErrorCode());
         } catch (RuntimeException exception) {

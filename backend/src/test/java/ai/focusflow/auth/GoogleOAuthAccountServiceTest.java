@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,16 +17,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 class GoogleOAuthAccountServiceTest {
     private UserRepository users;
     private PasswordEncoder encoder;
-    private TokenIssuer tokenIssuer;
     private GoogleOAuthAccountService service;
 
     @BeforeEach
     void setUp() {
         users = mock(UserRepository.class);
         encoder = new BCryptPasswordEncoder();
-        tokenIssuer = mock(TokenIssuer.class);
-        when(tokenIssuer.issue(any(AppUser.class))).thenReturn("jwt-token");
-        service = new GoogleOAuthAccountService(users, encoder, tokenIssuer);
+        service = new GoogleOAuthAccountService(users, encoder);
     }
 
     @Test
@@ -34,7 +32,7 @@ class GoogleOAuthAccountServiceTest {
         when(users.findByGoogleSubject("sub-123")).thenReturn(Optional.empty());
         when(users.findByRecoveryEmailIgnoreCase("victim@example.com")).thenReturn(Optional.of(unverifiedLocal));
 
-        assertThatThrownBy(() -> service.authenticateOrCreate("sub-123", "Victim@example.com", true))
+        assertThatThrownBy(() -> service.authenticateOrCreateUser("sub-123", "Victim@example.com", true))
                 .isInstanceOf(GoogleOAuthAccountService.GoogleAuthException.class)
                 .extracting("errorCode")
                 .isEqualTo("account_email_unverified");
@@ -43,14 +41,14 @@ class GoogleOAuthAccountServiceTest {
     @Test
     void linksVerifiedAccountAndClearsLockout() {
         AppUser verified = new AppUser("alice", "hash", "alice@example.com", true);
-        verified.recordFailedLogin(java.time.Instant.now());
+        verified.recordFailedLogin(Instant.now());
         when(users.findByGoogleSubject("sub-123")).thenReturn(Optional.empty());
         when(users.findByRecoveryEmailIgnoreCase("alice@example.com")).thenReturn(Optional.of(verified));
         when(users.save(verified)).thenReturn(verified);
 
-        String token = service.authenticateOrCreate("sub-123", "alice@example.com", true);
+        AppUser result = service.authenticateOrCreateUser("sub-123", "alice@example.com", true);
 
-        assertThat(token).isEqualTo("jwt-token");
+        assertThat(result).isSameAs(verified);
         assertThat(verified.getGoogleSubject()).isEqualTo("sub-123");
         assertThat(verified.getFailedLoginAttempts()).isZero();
         verify(users).save(verified);
@@ -63,14 +61,15 @@ class GoogleOAuthAccountServiceTest {
         when(users.findByRecoveryEmailIgnoreCase("new@example.com")).thenReturn(Optional.empty());
         when(users.saveAndFlush(any(AppUser.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        String token = service.authenticateOrCreate(longSub1, "new@example.com", true);
+        AppUser created = service.authenticateOrCreateUser(longSub1, "new@example.com", true);
 
-        assertThat(token).isEqualTo("jwt-token");
+        assertThat(created.getUsername()).startsWith("google_").hasSize(27);
+        assertThat(created.isEmailVerified()).isTrue();
     }
 
     @Test
     void rejectsUnverifiedGoogleEmail() {
-        assertThatThrownBy(() -> service.authenticateOrCreate("sub-123", "alice@example.com", false))
+        assertThatThrownBy(() -> service.authenticateOrCreateUser("sub-123", "alice@example.com", false))
                 .isInstanceOf(GoogleOAuthAccountService.GoogleAuthException.class)
                 .extracting("errorCode")
                 .isEqualTo("google_email_not_verified");

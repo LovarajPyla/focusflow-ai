@@ -1,19 +1,23 @@
 package ai.focusflow.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/auth")
@@ -27,6 +31,7 @@ public class AuthController {
             @NotBlank String confirmPassword) {}
 
     public record Login(@NotBlank @Size(min = 3, max = 254) String username, @NotBlank String password) {}
+    public record OAuthExchange(@NotBlank String code) {}
     public record ForgotPassword(@NotBlank @Email @Size(max = 254) String email) {}
     public record ResetPassword(
             @NotBlank @Email @Size(max = 254) String email,
@@ -35,9 +40,11 @@ public class AuthController {
             @NotBlank String confirmPassword) {}
 
     private final AuthService authService;
+    private final RefreshCookieHelper cookieHelper;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, RefreshCookieHelper cookieHelper) {
         this.authService = authService;
+        this.cookieHelper = cookieHelper;
     }
 
     @GetMapping("/config")
@@ -53,8 +60,56 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public AuthService.AuthTokens login(@Valid @RequestBody Login request, HttpServletRequest httpRequest) {
-        return authService.login(request.username(), request.password(), clientKey(httpRequest));
+    public AuthService.AuthTokens login(
+            @Valid @RequestBody Login request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        AuthService.AuthSession session = authService.login(
+                request.username(), request.password(), clientKey(httpRequest));
+        httpResponse.addHeader(
+                HttpHeaders.SET_COOKIE,
+                cookieHelper.create(session.refreshToken().rawToken(), authService.refreshTokenTtl()).toString());
+        return session.tokens();
+    }
+
+    @PostMapping("/refresh")
+    public AuthService.AuthTokens refresh(
+            @CookieValue(name = RefreshCookieHelper.COOKIE_NAME, required = false) String refreshToken,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        try {
+            AuthService.AuthSession session = authService.refresh(refreshToken, clientKey(httpRequest));
+            httpResponse.addHeader(
+                    HttpHeaders.SET_COOKIE,
+                    cookieHelper.create(session.refreshToken().rawToken(), authService.refreshTokenTtl()).toString());
+            return session.tokens();
+        } catch (ResponseStatusException exception) {
+            if (exception.getStatusCode() == HttpStatus.UNAUTHORIZED) {
+                httpResponse.addHeader(HttpHeaders.SET_COOKIE, cookieHelper.clear().toString());
+            }
+            throw exception;
+        }
+    }
+
+    @PostMapping("/oauth/exchange")
+    public AuthService.AuthTokens exchangeOAuthCode(
+            @Valid @RequestBody OAuthExchange request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        AuthService.AuthSession session = authService.exchangeOAuthCode(request.code(), clientKey(httpRequest));
+        httpResponse.addHeader(
+                HttpHeaders.SET_COOKIE,
+                cookieHelper.create(session.refreshToken().rawToken(), authService.refreshTokenTtl()).toString());
+        return session.tokens();
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(
+            @CookieValue(name = RefreshCookieHelper.COOKIE_NAME, required = false) String refreshToken,
+            HttpServletResponse httpResponse) {
+        authService.logout(refreshToken);
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, cookieHelper.clear().toString());
     }
 
     @PostMapping("/forgot-password")

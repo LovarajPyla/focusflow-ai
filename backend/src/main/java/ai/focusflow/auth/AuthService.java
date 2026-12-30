@@ -27,11 +27,14 @@ public class AuthService {
     private static final int MAX_FORGOT_REQUESTS_PER_WINDOW = 3;
 
     public record AuthTokens(String accessToken, String tokenType, long expiresInSeconds) {}
+    public record AuthSession(AuthTokens tokens, RefreshTokenService.IssuedRefreshToken refreshToken) {}
 
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final PasswordPolicy passwordPolicy;
     private final TokenIssuer tokenIssuer;
+    private final RefreshTokenService refreshTokens;
+    private final OAuthCodeExchangeService oauthCodes;
     private final AuthEmailSender emailSender;
     private final AuthRateLimiter rateLimiter;
     private final ObjectProvider<ClientRegistrationRepository> clientRegistrations;
@@ -42,6 +45,8 @@ public class AuthService {
             PasswordEncoder encoder,
             PasswordPolicy passwordPolicy,
             TokenIssuer tokenIssuer,
+            RefreshTokenService refreshTokens,
+            OAuthCodeExchangeService oauthCodes,
             AuthEmailSender emailSender,
             AuthRateLimiter rateLimiter,
             ObjectProvider<ClientRegistrationRepository> clientRegistrations,
@@ -50,6 +55,8 @@ public class AuthService {
         this.encoder = encoder;
         this.passwordPolicy = passwordPolicy;
         this.tokenIssuer = tokenIssuer;
+        this.refreshTokens = refreshTokens;
+        this.oauthCodes = oauthCodes;
         this.emailSender = emailSender;
         this.rateLimiter = rateLimiter;
         this.clientRegistrations = clientRegistrations;
@@ -84,7 +91,7 @@ public class AuthService {
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
-    public AuthTokens login(String rawUsername, String password, String clientKey) {
+    public AuthSession login(String rawUsername, String password, String clientKey) {
         enforceRateLimit("login:" + clientKey, MAX_AUTH_REQUESTS_PER_WINDOW);
         String username = normalize(rawUsername);
         AppUser user = users.findByUsernameForUpdate(username)
@@ -112,7 +119,26 @@ public class AuthService {
         }
 
         user.recordSuccessfulLogin();
-        return new AuthTokens(tokenIssuer.issue(user), "Bearer", tokenIssuer.expiresInSeconds());
+        return createSession(user);
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public AuthSession refresh(String rawRefreshToken, String clientKey) {
+        enforceRateLimit("refresh:" + clientKey, MAX_AUTH_REQUESTS_PER_WINDOW * 2);
+        RefreshTokenService.RotatedSession rotated = refreshTokens.rotate(rawRefreshToken);
+        return new AuthSession(issueAccessTokens(rotated.user()), rotated.refreshToken());
+    }
+
+    @Transactional
+    public AuthSession exchangeOAuthCode(String rawCode, String clientKey) {
+        enforceRateLimit("oauth-exchange:" + clientKey, MAX_AUTH_REQUESTS_PER_WINDOW);
+        AppUser user = oauthCodes.consume(rawCode);
+        return createSession(user);
+    }
+
+    @Transactional
+    public void logout(String rawRefreshToken) {
+        refreshTokens.revoke(rawRefreshToken);
     }
 
     @Transactional
@@ -126,7 +152,6 @@ public class AuthService {
             try {
                 emailSender.sendPasswordResetOtp(email, otp);
             } catch (RuntimeException exception) {
-                // Keep HTTP response identical whether or not the email exists to prevent enumeration.
                 log.warn("Failed to deliver password reset OTP email", exception);
                 user.clearResetOtp();
             }
@@ -159,7 +184,21 @@ public class AuthService {
         user.markEmailVerified();
         user.recordSuccessfulLogin();
         user.clearResetOtp();
+        refreshTokens.revokeAllForUser(user.getId());
         return "Password updated successfully. Please sign in with your new password.";
+    }
+
+    public Duration refreshTokenTtl() {
+        return refreshTokens.ttl();
+    }
+
+    private AuthSession createSession(AppUser user) {
+        RefreshTokenService.IssuedRefreshToken refreshToken = refreshTokens.issue(user.getId());
+        return new AuthSession(issueAccessTokens(user), refreshToken);
+    }
+
+    private AuthTokens issueAccessTokens(AppUser user) {
+        return new AuthTokens(tokenIssuer.issue(user), "Bearer", tokenIssuer.expiresInSeconds());
     }
 
     private void enforceRateLimit(String key, int limit) {

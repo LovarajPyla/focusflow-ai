@@ -28,23 +28,21 @@ public class GoogleOAuthAccountService {
 
     private final UserRepository users;
     private final PasswordEncoder encoder;
-    private final TokenIssuer tokenIssuer;
 
-    public GoogleOAuthAccountService(UserRepository users, PasswordEncoder encoder, TokenIssuer tokenIssuer) {
+    public GoogleOAuthAccountService(UserRepository users, PasswordEncoder encoder) {
         this.users = users;
         this.encoder = encoder;
-        this.tokenIssuer = tokenIssuer;
     }
 
     @Transactional
-    public String authenticateOrCreate(String subject, String rawEmail, Boolean emailVerified) {
+    public AppUser authenticateOrCreateUser(String subject, String rawEmail, Boolean emailVerified) {
         if (subject == null || subject.isBlank() || rawEmail == null || !Boolean.TRUE.equals(emailVerified)) {
             throw new GoogleAuthException("google_email_not_verified", "Google did not provide a verified email address.");
         }
         String verifiedEmail = rawEmail.trim().toLowerCase(Locale.ROOT);
         AppUser user = users.findByGoogleSubject(subject).orElseGet(() -> linkOrCreate(subject, verifiedEmail));
         user.recordSuccessfulLogin();
-        return tokenIssuer.issue(user);
+        return user;
     }
 
     private AppUser linkOrCreate(String subject, String verifiedEmail) {
