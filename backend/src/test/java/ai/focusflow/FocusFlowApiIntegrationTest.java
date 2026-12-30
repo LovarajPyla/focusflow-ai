@@ -196,6 +196,18 @@ class FocusFlowApiIntegrationTest {
         assertThat(approvalRepository.findById(approvalId).orElseThrow().getStatus())
                 .isEqualTo(ApprovalStatus.EXPIRED);
 
+        // Audit trail records immutable PROPOSED -> EXPIRED transitions and enforces ownership
+        mvc.perform(get("/approvals/" + approvalId + "/audit")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].eventType").value("PROPOSED"))
+                .andExpect(jsonPath("$[1].eventType").value("EXPIRED"));
+
+        mvc.perform(get("/approvals/" + approvalId + "/audit")
+                        .header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isNotFound());
+
         // Delete task cleans up cleanly
         mvc.perform(delete("/tasks/" + taskId)
                         .header("Authorization", "Bearer " + aliceToken))

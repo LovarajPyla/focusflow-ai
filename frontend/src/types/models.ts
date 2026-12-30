@@ -59,6 +59,17 @@ export interface CreateApprovalInput {
   payloadPreview: string;
 }
 
+export interface ApprovalAuditEvent {
+  id: string;
+  approvalId: string;
+  actorId: string;
+  eventType: string;
+  statusBefore: ApprovalStatus | null;
+  statusAfter: ApprovalStatus;
+  payloadHash?: string | null;
+  createdAt: string;
+}
+
 export interface AlertItem {
   id: string;
   taskId: string;

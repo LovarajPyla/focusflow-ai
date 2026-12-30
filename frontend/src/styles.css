@@ -524,6 +524,25 @@ footer,
   color: #8f93a8 !important;
 }
 
+.audit-list {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2e3247;
+  display: grid;
+  gap: 4px;
+}
+
+.audit-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #c5c8da;
+}
+
+.audit-row small {
+  color: #888ca3;
+}
+
 .warn {
   color: #ffbe7b !important;
 }

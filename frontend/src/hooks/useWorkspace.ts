@@ -342,6 +342,18 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     [api, reportError],
   );
 
+  const loadApprovalAudit = useCallback(
+    async (id: string) => {
+      try {
+        return await api.approvals.audit(id);
+      } catch (error) {
+        reportError(error, 'Could not load approval audit trail.');
+        return [];
+      }
+    },
+    [api, reportError],
+  );
+
   return {
     profile,
     tasks,
@@ -373,6 +385,7 @@ export function useWorkspace(api: FocusFlowApi, token: string) {
     proposeApproval,
     decideApproval,
     cancelApproval,
+    loadApprovalAudit,
     dismissAlert,
     buildPlan,
   };

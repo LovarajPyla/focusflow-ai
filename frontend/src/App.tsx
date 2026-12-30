@@ -197,6 +197,7 @@ export default function App() {
           onPropose={workspace.proposeApproval}
           onDecide={workspace.decideApproval}
           onCancel={workspace.cancelApproval}
+          onLoadAudit={workspace.loadApprovalAudit}
         />
         <AlertsPanel alerts={workspace.alerts} onDismiss={workspace.dismissAlert} />
       </section>

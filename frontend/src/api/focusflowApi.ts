@@ -1,6 +1,7 @@
 import type {
   AlertItem,
   Approval,
+  ApprovalAuditEvent,
   ApprovalStatus,
   AuthConfig,
   AuthResponse,
@@ -110,6 +111,8 @@ export function createFocusFlowApi(client: HttpClient) {
         }),
       cancel: (id: string) =>
         client.request<Approval>(`/approvals/${id}/cancel`, { method: 'POST' }),
+      audit: (id: string) =>
+        client.request<ApprovalAuditEvent[]>(`/approvals/${id}/audit`),
     },
     notifications: {
       list: () => client.request<AlertItem[]>('/notifications'),

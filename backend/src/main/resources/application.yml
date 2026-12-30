@@ -4,6 +4,12 @@ server:
     context-path: /api
 
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/focusflow}
     username: ${SPRING_DATASOURCE_USERNAME:focusflow}
@@ -40,8 +46,12 @@ management:
   health:
     mail:
       enabled: false
+    redis:
+      enabled: ${APP_REDIS_HEALTH_ENABLED:false}
 
 app:
+  rate-limit:
+    store: ${APP_RATE_LIMIT_STORE:memory}
   jwt-secret: ${APP_JWT_SECRET:}
   jwt-expiration-seconds: ${APP_JWT_EXPIRATION_SECONDS:900}
   refresh-token-expiration-days: ${APP_REFRESH_EXPIRATION_DAYS:7}

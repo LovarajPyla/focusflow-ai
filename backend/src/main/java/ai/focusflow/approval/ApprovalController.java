@@ -58,4 +58,9 @@ public class ApprovalController {
     public ApprovalRequest cancel(@PathVariable String id, Authentication authentication) {
         return service.cancel(id, authentication.getName());
     }
+
+    @GetMapping("/{id}/audit")
+    public List<ApprovalAuditEvent> audit(@PathVariable String id, Authentication authentication) {
+        return service.auditHistory(id, authentication.getName());
+    }
 }

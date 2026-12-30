@@ -1,20 +1,29 @@
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import type { Approval, ApprovalStatus, CreateApprovalInput } from '../types/models';
+import type { Approval, ApprovalAuditEvent, ApprovalStatus, CreateApprovalInput } from '../types/models';
 
 interface ApprovalPanelProps {
   approvals: Approval[];
   onPropose: (input: CreateApprovalInput) => Promise<boolean>;
   onDecide: (id: string, decision: Extract<ApprovalStatus, 'APPROVED' | 'REJECTED'>) => void;
   onCancel: (id: string) => void;
+  onLoadAudit: (id: string) => Promise<ApprovalAuditEvent[]>;
 }
 
-export function ApprovalPanel({ approvals, onPropose, onDecide, onCancel }: ApprovalPanelProps) {
+export function ApprovalPanel({
+  approvals,
+  onPropose,
+  onDecide,
+  onCancel,
+  onLoadAudit,
+}: ApprovalPanelProps) {
   const [showForm, setShowForm] = useState(false);
   const [view, setView] = useState<'pending' | 'history'>('pending');
   const [actionType, setActionType] = useState('EMAIL_SEND');
   const [title, setTitle] = useState('');
   const [payloadPreview, setPayloadPreview] = useState('');
+  const [auditOpenId, setAuditOpenId] = useState<string | null>(null);
+  const [auditById, setAuditById] = useState<Record<string, ApprovalAuditEvent[]>>({});
 
   const pending = approvals.filter((item) => item.status === 'PENDING_APPROVAL');
   const history = approvals.filter((item) => item.status !== 'PENDING_APPROVAL');
@@ -33,6 +42,16 @@ export function ApprovalPanel({ approvals, onPropose, onDecide, onCancel }: Appr
       setShowForm(false);
       setView('pending');
     }
+  }
+
+  async function toggleAudit(id: string) {
+    if (auditOpenId === id) {
+      setAuditOpenId(null);
+      return;
+    }
+    setAuditOpenId(id);
+    const events = await onLoadAudit(id);
+    setAuditById((prev) => ({ ...prev, [id]: events }));
   }
 
   return (
@@ -85,32 +104,52 @@ export function ApprovalPanel({ approvals, onPropose, onDecide, onCancel }: Appr
           </div>
         )}
 
-        {visible.map((item) => (
-          <div className="proposal" key={item.id}>
-            <div className="goal-row">
-              <b>{item.title}</b>
-              <span className="tag">{item.status.replace('_', ' ')}</span>
-            </div>
-            <p>{item.actionType}</p>
-            <p>{item.payloadPreview}</p>
-            {item.payloadHash && (
-              <p className="hash-note">SHA-256: {item.payloadHash.slice(0, 12)}…</p>
-            )}
-            {item.status === 'PENDING_APPROVAL' && (
+        {visible.map((item) => {
+          const isAuditOpen = auditOpenId === item.id;
+          const events = auditById[item.id] || [];
+          return (
+            <div className="proposal" key={item.id}>
+              <div className="goal-row">
+                <b>{item.title}</b>
+                <span className="tag">{item.status.replace('_', ' ')}</span>
+              </div>
+              <p>{item.actionType}</p>
+              <p>{item.payloadPreview}</p>
+              {item.payloadHash && (
+                <p className="hash-note">SHA-256: {item.payloadHash.slice(0, 12)}…</p>
+              )}
               <div className="btn-row">
-                <button type="button" onClick={() => onDecide(item.id, 'APPROVED')}>
-                  Approve
-                </button>
-                <button type="button" onClick={() => onDecide(item.id, 'REJECTED')}>
-                  Reject
-                </button>
-                <button type="button" onClick={() => onCancel(item.id)}>
-                  Cancel
+                {item.status === 'PENDING_APPROVAL' && (
+                  <>
+                    <button type="button" onClick={() => onDecide(item.id, 'APPROVED')}>
+                      Approve
+                    </button>
+                    <button type="button" onClick={() => onDecide(item.id, 'REJECTED')}>
+                      Reject
+                    </button>
+                    <button type="button" onClick={() => onCancel(item.id)}>
+                      Cancel
+                    </button>
+                  </>
+                )}
+                <button type="button" className="mini-btn ghost" onClick={() => toggleAudit(item.id)}>
+                  {isAuditOpen ? 'Hide audit' : 'Audit trail'}
                 </button>
               </div>
-            )}
-          </div>
-        ))}
+              {isAuditOpen && (
+                <div className="audit-list">
+                  {events.map((ev) => (
+                    <div key={ev.id} className="audit-row">
+                      <span>{ev.eventType}</span>
+                      <small>{ev.createdAt.slice(0, 19).replace('T', ' ')}Z</small>
+                    </div>
+                  ))}
+                  {events.length === 0 && <small className="muted">No audit events recorded.</small>}
+                </div>
+              )}
+            </div>
+          );
+        })}
         {visible.length === 0 && (
           <p>{view === 'pending' ? 'No pending approvals.' : 'No past approval decisions yet.'}</p>
         )}
