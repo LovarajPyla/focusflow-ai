@@ -1,6 +1,6 @@
 # FocusFlow AI authentication setup
 
-The authentication UI supports username/password sign-in, account registration, email OTP password recovery, and Google OAuth sign-in. The application never contains provider credentials in source control.
+The authentication flow supports username/password sign-in, account registration, rotating `HttpOnly` refresh cookies, email OTP password recovery, and optional Google OAuth 2.0 / OIDC sign-in using a single-use exchange code. Provider credentials are never stored in source control.
 
 ## 1. Google sign-in (OAuth 2.0 / OpenID Connect)
 
@@ -19,17 +19,31 @@ The authentication UI supports username/password sign-in, account registration, 
    APP_FRONTEND_URL=http://localhost:5173
    ```
 
-6. Restart the backend. The **Continue with Google** control appears only when a Google client ID is configured.
+6. Restart the backend. The **Continue with Google** button appears only when both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are configured. When blank, the backend still starts cleanly with Google OAuth disabled.
 
-Google sign-in uses the authorization-code flow handled by Spring Security. FocusFlow accepts only a Google identity with a verified email. A verified Google email is linked to an existing account with that recovery email; otherwise a new Google-linked account is created.
+### How Google sign-in completes safely
+- Spring Security runs the OAuth authorization-code flow.
+- FocusFlow accepts only Google identities with `email_verified = true`.
+- To prevent pre-account takeover, FocusFlow **refuses to auto-link** a Google identity onto an existing *unverified* local account (users must prove email ownership via OTP password reset first).
+- On success, the backend issues a **60-second, single-use opaque code** and redirects to `${APP_FRONTEND_URL}/#oauth_code=<code>`. No JWT is ever placed in the URL.
+- The frontend exchanges that code via `POST /api/auth/oauth/exchange` to receive a short-lived access token and an `HttpOnly; SameSite=Lax` refresh cookie (`ff_refresh`).
 
-For production, register the production HTTPS callback URI in Google Cloud Console and set `APP_FRONTEND_URL` to the production frontend origin. Keep the client secret private; never put it in a Vite `VITE_*` variable or commit it.
+## 2. Sessions & rotating refresh tokens
 
-## 2. Email OTP password recovery
+- Access tokens expire after 15 minutes (`APP_JWT_EXPIRATION_SECONDS=900`) and include a `ver` (`tokenVersion`) claim checked on every authenticated request.
+- Refresh tokens are opaque random values stored as SHA-256 hashes in `refresh_tokens` (`APP_REFRESH_EXPIRATION_DAYS=7`) and sent via an `HttpOnly; SameSite=Lax; Path=/api/auth` cookie.
+- On page reload, the frontend calls `POST /api/auth/refresh` to silently restore the session. On `401`, `HttpClient` performs a single-flight refresh and retries parallel requests once.
+- Reusing a rotated or revoked refresh token revokes the entire session family (`family_id`) immediately.
+- Calling `POST /api/auth/logout` revokes the refresh token and clears the cookie.
+- Set `APP_COOKIE_SECURE=true` in production when served over HTTPS.
 
-Registration now requires a recovery email. Forgot-password sends a six-digit code to that address. Codes expire after 10 minutes and are invalidated after five incorrect attempts. The reset endpoint updates the BCrypt password hash and clears the OTP. The forgot-password response does not disclose whether an email address belongs to an account.
+## 3. Email OTP password recovery
 
-Configure an SMTP provider in your local, untracked `.env` file. For a Gmail mailbox, enable 2-Step Verification and create a Google **App Password**; use that App Password rather than your normal Google account password:
+Registration requires a recovery email. Forgot-password sends a six-digit code valid for 10 minutes with a maximum of five attempts. Resetting the password updates the BCrypt hash, marks the recovery email verified, increments `tokenVersion` (immediately revoking old access tokens), and revokes all active refresh tokens.
+
+To prevent account enumeration, `POST /api/auth/forgot-password` returns the same `200 OK` message whether the address exists or SMTP delivery fails (delivery errors are logged server-side).
+
+Configure SMTP in your local, untracked `.env` file (for Gmail, enable 2-Step Verification and create an **App Password**):
 
 ```dotenv
 SMTP_HOST=smtp.gmail.com
@@ -39,26 +53,19 @@ SMTP_PASSWORD=your-16-character-app-password
 APP_MAIL_FROM=your-sending-address@gmail.com
 ```
 
-The sender address must be permitted by the SMTP account. Restart the backend after changing environment variables. Without working SMTP credentials, password-reset email delivery is unavailable; the UI will show a delivery error rather than pretending that an OTP was sent.
+## 4. Account & lockout behavior
 
-## 3. Local run
+- Usernames are case-insensitive and unique (stored in the legacy `app_users.email` column for backwards compatibility).
+- Passwords require at least 8 characters and at most 72 UTF-8 bytes (enforced on both frontend and backend).
+- Five failed password attempts lock the account for 24 hours; once the lock expires, the next failed attempt starts a fresh 5-attempt budget.
+- Rate limits apply to `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/oauth/exchange`, `/auth/forgot-password`, and `/auth/reset-password`.
 
-Keep `.env` out of Git. Then run:
+## 5. Local run
+
+Keep `.env` out of Git, then run:
 
 ```bash
-docker compose up -d --build backend frontend
+docker compose up -d --build
 ```
 
-Open `http://localhost:5173`.
-
-## 4. Account and security behavior
-
-- Usernames are case-insensitive and unique.
-- Passwords require at least 8 characters. BCrypt's 72-byte input limit is enforced server-side.
-- Five failed password attempts lock the account for 24 hours.
-- A successful password login resets the failed-attempt counter.
-- Registration returns to the sign-in screen; it does not issue a session.
-- Reset codes are hashed before storage and are time-limited.
-- Google OAuth credentials and SMTP credentials belong in environment variables or a secrets manager, never in Git.
-
-Existing rows are retained. The backend's Hibernate schema update adds the nullable recovery-email and Google-subject columns to the existing user table; existing users should add a recovery email through an account-management workflow before using email-based password recovery.
+Open `http://localhost:5173`. Flyway automatically runs `V1__init_schema.sql` and `V2__refresh_tokens_and_oauth_codes.sql` on startup and Hibernate validates the schema (`ddl-auto: validate`).
