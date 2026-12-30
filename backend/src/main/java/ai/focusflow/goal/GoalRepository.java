@@ -1,1 +1,10 @@
-package ai.focusflow.goal;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;public interface GoalRepository extends JpaRepository<Goal,String>{List<Goal> findAllByOwnerId(String owner);Optional<Goal> findByIdAndOwnerId(String id,String owner);}
+package ai.focusflow.goal;
+
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface GoalRepository extends JpaRepository<Goal, String> {
+    List<Goal> findAllByOwnerIdOrderByCreatedAtDesc(String ownerId);
+    Optional<Goal> findByIdAndOwnerId(String id, String ownerId);
+}
