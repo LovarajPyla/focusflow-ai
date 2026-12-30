@@ -1,0 +1,270 @@
+package ai.focusflow;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ai.focusflow.approval.ApprovalRepository;
+import ai.focusflow.approval.ApprovalRequest;
+import ai.focusflow.approval.ApprovalStatus;
+import ai.focusflow.auth.AuthEmailSender;
+import ai.focusflow.notification.DeadlineGuardian;
+import ai.focusflow.planning.PlanningPort;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class FocusFlowApiIntegrationTest {
+
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper mapper;
+    @Autowired private ApprovalRepository approvalRepository;
+    @Autowired private DeadlineGuardian deadlineGuardian;
+
+    @MockitoBean private AuthEmailSender emailSender;
+    @MockitoBean private PlanningPort planningPort;
+
+    @Test
+    void authConfigReportsGoogleDisabledAndProtectedEndpointReturnsJson401() throws Exception {
+        mvc.perform(get("/auth/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.googleEnabled").value(false));
+
+        mvc.perform(get("/tasks"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Authentication required."));
+    }
+
+    @Test
+    void taskGoalApprovalNotificationAndPlanningFlowsEnforceOwnershipAndValidation() throws Exception {
+        String aliceToken = registerAndLogin("alice_flow", "alice_flow@example.com", "StrongPass123!");
+        String bobToken = registerAndLogin("bob_flow", "bob_flow@example.com", "StrongPass123!");
+
+        // Create task due yesterday so DeadlineGuardian picks it up
+        MvcResult createTask = mvc.perform(post("/tasks")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Ship report","priority":"HIGH","dueDate":"%s","estimatedMinutes":45}
+                                """.formatted(LocalDate.now().minusDays(1))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.priority").value("HIGH"))
+                .andReturn();
+        String taskId = mapper.readTree(createTask.getResponse().getContentAsString()).get("id").asText();
+
+        // Missing status fails with 400 instead of writing null
+        mvc.perform(patch("/tasks/" + taskId + "/status")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        // Cross-user access returns 404 (not 500 or leak)
+        mvc.perform(put("/tasks/" + taskId)
+                        .header("Authorization", "Bearer " + bobToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Tampered","estimatedMinutes":10}
+                                """))
+                .andExpect(status().isNotFound());
+
+        // Update task details works for owner
+        mvc.perform(put("/tasks/" + taskId)
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Ship final report","priority":"CRITICAL","dueDate":"%s","estimatedMinutes":60}
+                                """.formatted(LocalDate.now().minusDays(1))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Ship final report"))
+                .andExpect(jsonPath("$.priority").value("CRITICAL"));
+
+        // DeadlineGuardian creates alert and user can dismiss it
+        assertThat(deadlineGuardian.scan()).isGreaterThanOrEqualTo(1);
+        MvcResult alertsResult = mvc.perform(get("/notifications")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode alerts = mapper.readTree(alertsResult.getResponse().getContentAsString());
+        assertThat(alerts.size()).isGreaterThanOrEqualTo(1);
+        String alertId = alerts.get(0).get("id").asText();
+
+        mvc.perform(patch("/notifications/" + alertId + "/dismiss")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dismissed").value(true));
+
+        mvc.perform(get("/notifications")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        // Planning proxy calls PlanningPort with the authenticated user's task list
+        when(planningPort.createPlan(any())).thenReturn(new PlanningPort.PlanResponse(
+                "Plan ready",
+                List.of(new PlanningPort.PlanSuggestion(0, "Ship final report", 60)),
+                List.of(),
+                true,
+                "rules"));
+
+        mvc.perform(post("/planning/plan")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"availableMinutes":90,"userGoal":"Finish urgent work"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.provider").value("rules"))
+                .andExpect(jsonPath("$.suggestions[0].title").value("Ship final report"));
+
+        // Goal progress completes and reopens cleanly
+        MvcResult goalRes = mvc.perform(post("/goals")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Launch v1"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String goalId = mapper.readTree(goalRes.getResponse().getContentAsString()).get("id").asText();
+
+        mvc.perform(patch("/goals/" + goalId + "/progress")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"progressPercent\":100}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        mvc.perform(patch("/goals/" + goalId + "/progress")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"progressPercent\":50}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        // Approval lifecycle + persisted EXPIRED status
+        MvcResult propRes = mvc.perform(post("/approvals")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"actionType":"EMAIL_SEND","title":"Send update","payloadPreview":"Hello team"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.payloadHash").isNotEmpty())
+                .andReturn();
+        String approvalId = mapper.readTree(propRes.getResponse().getContentAsString()).get("id").asText();
+
+        ApprovalRequest stored = approvalRepository.findById(approvalId).orElseThrow();
+        ReflectionTestUtils.setField(stored, "expiresAt", Instant.now().minusSeconds(60));
+        approvalRepository.saveAndFlush(stored);
+
+        mvc.perform(post("/approvals/" + approvalId + "/decision")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVED\"}"))
+                .andExpect(status().isConflict());
+
+        assertThat(approvalRepository.findById(approvalId).orElseThrow().getStatus())
+                .isEqualTo(ApprovalStatus.EXPIRED);
+
+        // Delete task cleans up cleanly
+        mvc.perform(delete("/tasks/" + taskId)
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void forgotPasswordDoesNotLeakErrorsAndResetRevokesOldTokens() throws Exception {
+        String oldToken = registerAndLogin("reset_user", "reset_user@example.com", "OldPassword123!");
+
+        // Simulate SMTP failure — must STILL return 200 to prevent email enumeration
+        doThrow(new RuntimeException("SMTP down"))
+                .when(emailSender).sendPasswordResetOtp(eq("reset_user@example.com"), any());
+
+        mvc.perform(post("/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"reset_user@example.com\"}"))
+                .andExpect(status().isOk());
+
+        // Capture OTP when SMTP succeeds
+        AtomicReference<String> capturedOtp = new AtomicReference<>();
+        doAnswer(inv -> {
+            capturedOtp.set(inv.getArgument(1));
+            return null;
+        }).when(emailSender).sendPasswordResetOtp(eq("reset_user@example.com"), any());
+
+        mvc.perform(post("/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"reset_user@example.com\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(capturedOtp.get()).matches("^[0-9]{6}$");
+
+        // Reset password using OTP
+        mvc.perform(post("/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"reset_user@example.com","otp":"%s","newPassword":"NewPassword123!","confirmPassword":"NewPassword123!"}
+                                """.formatted(capturedOtp.get())))
+                .andExpect(status().isOk());
+
+        // Old JWT is immediately revoked by tokenVersion bump
+        mvc.perform(get("/tasks")
+                        .header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isUnauthorized());
+
+        // New password works
+        mvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"reset_user","password":"NewPassword123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+    }
+
+    private String registerAndLogin(String username, String email, String password) throws Exception {
+        mvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","email":"%s","password":"%s","confirmPassword":"%s"}
+                                """.formatted(username, email, password, password)))
+                .andExpect(status().isCreated());
+
+        MvcResult result = mvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"%s"}
+                                """.formatted(username, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return mapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
+    }
+}
