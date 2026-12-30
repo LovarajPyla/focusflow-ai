@@ -53,14 +53,21 @@ SMTP_PASSWORD=your-16-character-app-password
 APP_MAIL_FROM=your-sending-address@gmail.com
 ```
 
-## 4. Account & lockout behavior
+## 4. Standalone email verification & timezone preference
+
+- Newly registered local accounts start with `emailVerified = false` until ownership is proven (either via OTP password reset or the standalone verification flow).
+- Authenticated users can call `POST /api/auth/verify-email/request` and `POST /api/auth/verify-email/confirm` (or use the **Verify email** button in the workspace account bar). Once verified, Google OAuth can safely link to the account.
+- Users can set their IANA timezone via `PATCH /api/auth/me/timezone` (e.g. `Asia/Kolkata`, `America/New_York`). Both `DeadlineGuardian` and the AI planning service use this timezone to evaluate overdue deadlines.
+
+## 5. Account, lockout & distributed rate limiting
 
 - Usernames are case-insensitive and unique (stored in the legacy `app_users.email` column for backwards compatibility).
 - Passwords require at least 8 characters and at most 72 UTF-8 bytes (enforced on both frontend and backend).
 - Five failed password attempts lock the account for 24 hours; once the lock expires, the next failed attempt starts a fresh 5-attempt budget.
-- Rate limits apply to `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/oauth/exchange`, `/auth/forgot-password`, and `/auth/reset-password`.
+- Rate limits apply to `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/oauth/exchange`, `/auth/forgot-password`, `/auth/reset-password`, and `/auth/verify-email/*`.
+- Set `APP_RATE_LIMIT_STORE=redis` (with `REDIS_HOST`, `REDIS_PORT`, optional `REDIS_PASSWORD`) for atomic Lua-backed rate limiting across multiple backend replicas. Defaults to `memory`.
 
-## 5. Local run
+## 6. Local run
 
 Keep `.env` out of Git, then run:
 
@@ -68,4 +75,4 @@ Keep `.env` out of Git, then run:
 docker compose up -d --build
 ```
 
-Open `http://localhost:5173`. Flyway automatically runs `V1__init_schema.sql` and `V2__refresh_tokens_and_oauth_codes.sql` on startup and Hibernate validates the schema (`ddl-auto: validate`).
+Open `http://localhost:5173`. Flyway automatically runs migrations `V1` through `V5` on startup and Hibernate validates the schema (`ddl-auto: validate`).
